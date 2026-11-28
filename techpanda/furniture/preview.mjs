@@ -88,6 +88,16 @@ try {
       { id: "underground-concrete-resized", item: item.id, view: "iso", level: "50", w: 3.6, d: 2.4, h: 2.3, mount: -2.3 },
       { id: "underground-concrete-rotation-90", item: item.id, view: "iso", level: "50", rotation: 90, mount: -2 },
     ];
+    if (item.id === "custom_air_purifier") return [
+      { id: "purifier-default-neutral", item: item.id, view: "iso", state: "neutral" },
+      { id: "purifier-powered-off", item: item.id, view: "iso", state: "off", power: "off" },
+      { id: "purifier-powered-on", item: item.id, view: "iso", state: "on", power: "on" },
+      { id: "purifier-sensor-unavailable", item: item.id, view: "iso", state: "unavailable", power: "off" },
+      { id: "purifier-room-scene", item: item.id, view: "iso", scene: "room", state: "on", power: "on" },
+      { id: "purifier-front-grille", item: item.id, view: "front", state: "neutral" },
+      { id: "purifier-side-grille", item: item.id, view: "side", state: "neutral" },
+      { id: "purifier-resized", item: item.id, view: "iso", state: "on", power: "on", w: 0.36, d: 0.36, h: 0.78 },
+    ];
     return [];
   });
   for (const scenario of scenarios) {

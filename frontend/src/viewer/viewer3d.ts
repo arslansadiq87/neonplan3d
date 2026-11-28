@@ -22,6 +22,7 @@ import { makeFoldable, type FoldMasks } from "./fold.ts";
 import { CameraProjections, PROJECTION_LAYER, type ProjectionSurface, type ProjectorPose } from "./projection.ts";
 import { pushPackLive } from "./furniture.ts";
 import { bindValue, hasLiveParts, liveGroups, slotEntity, type PartBind } from "../live-parts.ts";
+import { airPurifierFanConfirmed, airPurifierStatusUnavailable, isAirPurifier } from "../air-purifier-config.ts";
 import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, pushPackLamp, pushPackMotion, pushPackSpin, screenRect, screenPictureSize, pushFridgeDoors, setLightLook, hasFixedColors } from "./furniture.ts";
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
@@ -6004,7 +6005,14 @@ export class FloorplanViewer {
           if (g.bind.kind === "level" && this.undergroundTools?.isUndergroundTank(f)) {
             const reading = this.undergroundTools.readTankWater(f, states);
             values.set(`${f.id}|${key}`, reading?.fraction ?? NaN);
-          } else values.set(`${f.id}|${key}`, ent ? bindValue(g.bind.kind, states[ent]) : NaN);
+          } else {
+            let value = ent ? bindValue(g.bind.kind, states[ent]) : NaN;
+            if (isAirPurifier(f.type)) {
+              if (g.bind.kind === "spin" && !airPurifierFanConfirmed(f, states)) value = 0;
+              if (g.bind.kind === "blink" && g.bind.slot === "status" && airPurifierStatusUnavailable(f, states)) value = 0;
+            }
+            values.set(`${f.id}|${key}`, value);
+          }
         }
       }
     }

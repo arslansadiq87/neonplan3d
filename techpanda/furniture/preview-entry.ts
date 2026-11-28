@@ -1,4 +1,4 @@
-import { Box3, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { Box3, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3, WebGLRenderer } from "three";
 import type { Furniture } from "../../frontend/src/model.ts";
 import { bindValue, liveGroups } from "../../frontend/src/live-parts.ts";
 import { packType, setPacks } from "../../frontend/src/packs.ts";
@@ -31,14 +31,22 @@ const h = Number(params.get("h") ?? baseH);
 const rotation = Number(params.get("rotation") ?? 0);
 const mount = params.get("mount") ?? "0";
 const levelParam = params.get("level") ?? "none";
-const liveParts = item.parts.filter((part: { bind?: { kind?: string } }) => part.bind?.kind === "level");
-const bodyPack = { ...pack, items: pack.items.map((entry: typeof item) => ({ ...entry, parts: entry.parts.filter((part: { bind?: { kind?: string } }) => part.bind?.kind !== "level") })) };
+const liveParts = item.parts.filter((part: { bind?: { kind?: string } }) => !!part.bind);
+const bodyPack = { ...pack, items: pack.items.map((entry: typeof item) => ({ ...entry, parts: entry.parts.filter((part: { bind?: { kind?: string } }) => !part.bind) })) };
 const type = packType(pack.id, item.id);
 const furniture: Furniture = { id: "preview", type, x: 0, z: 0, rotation, w, d, h, variant: null, entity: null, power: null, mount_y: Number(mount) } as Furniture;
 
 const rgbKind = smartRgbType(type);
 const pattern = params.get("pattern") ?? "rainbow";
 const powered = params.get("power") !== "off";
+const purifierState = params.get("state") ?? "neutral";
+if (item.id === "custom_air_purifier" && purifierState !== "neutral") {
+  furniture.binds = {
+    power: "switch.air_purifier_power",
+    rpm: "sensor.air_purifier_rpm_live",
+    status: "sensor.air_purifier_status",
+  };
+}
 if (rgbKind) {
   const config = defaultSmartRgbConfig(rgbKind);
   if (powered) {
@@ -78,6 +86,11 @@ const rgbStates: Record<string, { state: string; attributes: Record<string, unkn
     { id: 4, name: "Moon Globe", on: false, color: "#b886ff", brightness_ha: 0, pattern_name: "SOLID", frame_ms: 110, leds: 30, max_leds: 600 },
   ] } },
 };
+if (item.id === "custom_air_purifier") {
+  rgbStates["switch.air_purifier_power"] = { state: purifierState === "on" ? "on" : "off", attributes: {} };
+  rgbStates["sensor.air_purifier_rpm_live"] = { state: purifierState === "on" ? "840" : "0", attributes: { unit_of_measurement: "rpm" } };
+  rgbStates["sensor.air_purifier_status"] = { state: purifierState === "unavailable" ? "unavailable" : purifierState === "on" ? "running" : "idle", attributes: {} };
+}
 (window as typeof window & { __tpSmartRgbStates?: Record<string, { state: string; attributes: Record<string, unknown> }> }).__tpSmartRgbStates = rgbStates;
 
 // Static geometry is built by NeonPlan's furniture builder; live water uses the same pack live-part builder as the viewer.
@@ -98,6 +111,17 @@ if (companion) {
 setPacks([pack]);
 
 const scene = new Scene();
+if (params.get("scene") === "room") {
+  const room = new GeoBuffer();
+  const floorColor = new Color("#303840");
+  const wallColor = new Color("#3a444a");
+  const sideColor = new Color("#343e44");
+  const quad = (a: number[], b: number[], c: number[], d: number[], color: Color) => { room.tri(a, b, c, color); room.tri(a, c, d, color); };
+  quad([-2, 0, -2], [2, 0, -2], [2, 0, 2], [-2, 0, 2], floorColor);
+  quad([-2, 0, -2], [2, 0, -2], [2, 2.6, -2], [-2, 2.6, -2], wallColor);
+  quad([-2, 0, 2], [-2, 0, -2], [-2, 2.6, -2], [-2, 2.6, 2], sideColor);
+  scene.add(new Mesh(room.geometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })));
+}
 const bodyMesh = new Mesh(body.geometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
 scene.add(bodyMesh);
 if (bodyLines.p.length) scene.add(new LineSegments(bodyLines.geometry(), new LineBasicMaterial({ vertexColors: true })));
@@ -115,14 +139,21 @@ for (const [key, group] of liveGroups(liveParts)) {
   const liveLines = new LineBuffer();
   const made = pushPackLive(liveBuffer, item, w, d, h, key, furniture, liveLines);
   if (!made) continue;
+  const boundEntity = furniture.binds?.[group.bind.slot];
+  const entityState = boundEntity ? rgbStates[boundEntity] : undefined;
+  const liveValue = group.bind.kind === "level" ? (levelParam === "none" ? Number.NaN : levelValue) : entityState ? bindValue(group.bind.kind, { entity_id: boundEntity!, ...entityState } as never) : Number.NaN;
   const liveRoot = new Group();
   liveRoot.position.set(0, Number(mount), 0);
   liveRoot.rotation.y = -(rotation * Math.PI) / 180;
   const liquid = new Group();
   liquid.position.set(...made.pivot);
-  const mesh = new Mesh(liveBuffer.geometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+  const material = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
+  if (group.bind.kind === "blink") material.color.setHex(liveValue > 0.5 ? 0x3dff8a : liveValue < -0.5 ? 0xff3b4f : 0x39414f);
+  if (group.bind.kind === "glow") material.color.setHex(made.rest).multiplyScalar(Number.isFinite(liveValue) ? 0.22 + 0.78 * Math.max(0, Math.min(1, liveValue)) : 1);
+  const mesh = new Mesh(liveBuffer.geometry(), material);
   // The viewer's level pose scales around the fill part's bottom pivot in the same way.
-  mesh.scale.y = levelParam === "none" ? 1 : Math.max(0.02, Math.min(1, levelValue));
+  mesh.scale.y = group.bind.kind === "level" && Number.isFinite(liveValue) ? Math.max(0.02, Math.min(1, liveValue)) : 1;
+  if (group.bind.kind === "spin" && liveValue > 0) mesh.rotation.y = -1.1;
   liquid.add(mesh);
   liveRoot.add(liquid);
   if (liveLines.p.length) liveRoot.add(new LineSegments(liveLines.geometry(), new LineBasicMaterial({ vertexColors: true })));
