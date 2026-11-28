@@ -8,7 +8,7 @@
   "previous_downstream_version": "4.0.2.4b10",
   "downstream_version": "4.0.2.4b11",
   "release_tag": "v4.0.2.4b11",
-  "release_status": "prepared_unpublished",
+  "release_status": "published_testing_prerelease",
   "assets_sha256": {
     "neonplan3d.zip": "33d1a93f17e56223ab9c9cb0f0756184581fd13673282c14e0309b1f561460a0",
     "techpanda-air-devices-v2.fp3dpack": "2d2eabc5fcb0edbc3b64d47f57f6d9830ad8dd297633a25f2b16a85efccdf324",
@@ -53,6 +53,6 @@
     "neonplan3d-smart-rgb.js": 52.3,
     "neonplan3d-air-purifier.js": 26.6
   },
-  "published_commit": null,
-  "github_actions_run": null
+  "published_commit": "14ebe10b78d1ef0abdbc7fc445c85c6eb538fdf0",
+  "github_actions_run": "46200974970"
 }

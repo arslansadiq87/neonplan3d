@@ -1,6 +1,8 @@
-# NeonPlan 3D v4.0.2.4b11 testing prerelease (prepared, unpublished)
+# NeonPlan 3D v4.0.2.4b11 testing prerelease
 
-This local candidate is based on the published v4.0.2.4b10 code. It refines the existing custom Air Purifier item while keeping its plan identity, dimensions, slots and bindings. Stable v4.0.2.3 remains available for rollback. This candidate has not been published or deployed.
+Based on the published v4.0.2.4b10 code, this release refines the existing custom Air Purifier item while keeping its plan identity, dimensions, slots and bindings. Stable v4.0.2.3 remains available for rollback.
+
+Published as a testing prerelease at https://github.com/arslansadiq87/neonplan3d/releases/tag/v4.0.2.4b11. The release targets commit `14ebe10b78d1ef0abdbc7fc445c85c6eb538fdf0`; GitHub Actions run `46200974970` passed before publication.
 
 ## Air Purifier pack release 2
 
@@ -21,5 +23,6 @@ This local candidate is based on the published v4.0.2.4b10 code. It refines the 
 - Actual production integration, viewer, editor and lazy manager bundles were exercised with the signed release 2 pack and a synthetic two-floor plan. Browser checks verified rendered display pixels and band color, valid/invalid/warming readings, five live blades, RPM scaling/cap, off/unavailable stop, no scene lights, new unbound placement, manager fields, linked-switch-only mocked calls, individual-floor and Apart/Stacked views, and plan bindings after save/reload and browser refresh. No browser or network errors occurred.
 - Native NeonPlan builder previews cover neutral, off, on, fault, unavailable, top, front, side, resized and in-room views under `techpanda/furniture/dist/air-purifier-v2-previews/`; production bundle screenshots/report are under `techpanda/furniture/dist/air-purifier-production-viewer-v2/`.
 - Air Devices Pack release 2 signature/security checks passed. The HACS ZIP is built from official v4.0.2 plus the inventoried overlays, has 89 root-layout entries, valid CRCs and matching extracted hashes; its manifest reports 4.0.2.4b11.
+- GitHub Actions run [46200974970](https://github.com/arslansadiq87/neonplan3d/actions/runs/46200974970) passed frontend tests/build/bundle freshness, backend lint/typecheck/tests/signing registry, and Linux HACS archive validation on commit `14ebe10b78d1ef0abdbc7fc445c85c6eb538fdf0`.
 
 No production floor plan or Home Assistant configuration was changed. No live service was called, physical purifier operated, or Home Assistant restarted.
