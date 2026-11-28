@@ -5,18 +5,17 @@
   "downstream_owner": "arslansadiq87",
   "downstream_repository": "neonplan3d",
   "downstream_branch": "techpanda-custom",
-  "previous_downstream_version": "4.0.2.4b9",
-  "downstream_version": "4.0.2.4b10",
-  "release_tag": "v4.0.2.4b10",
-  "release_status": "published_testing_prerelease",
+  "previous_downstream_version": "4.0.2.4b10",
+  "downstream_version": "4.0.2.4b11",
+  "release_tag": "v4.0.2.4b11",
+  "release_status": "prepared_unpublished",
   "assets_sha256": {
-    "neonplan3d.zip": "4291b5c4fa468651d33cc8663ff6bb364937c77bea7bcb18e8949423da889c50",
+    "neonplan3d.zip": "33d1a93f17e56223ab9c9cb0f0756184581fd13673282c14e0309b1f561460a0",
+    "techpanda-air-devices-v2.fp3dpack": "2d2eabc5fcb0edbc3b64d47f57f6d9830ad8dd297633a25f2b16a85efccdf324",
     "techpanda-smart-rgb-lighting-v2.fp3dpack": "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
-    "techpanda-smart-rgb-ha-examples.zip": "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd",
     "techpanda-water-tanks-v4.fp3dpack": "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
-    "SHA256SUMS-v4.0.2.4b9.txt": "ed0f8cc4f363aac9eeee1ddd218d43ffa07868d72d15226ee16a15039c38cd81",
-    "techpanda-air-devices-v1.fp3dpack": "d3a9440948e1264e7f5d798a7e960fa1ba6438b3b11480c3ff307b6a86034fb3",
-    "SHA256SUMS-v4.0.2.4b10.txt": "8ed9d871018d5f9dd5c0b13d8d30f3cf42633c44c20e3a22fc191f0bd7b650a8"
+    "techpanda-smart-rgb-ha-examples.zip": "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd",
+    "SHA256SUMS-v4.0.2.4b11.txt": "40d7cbab3ef017b9eebd73a539b7338e419d0cdf3574f514faaf80fead8aadbb"
   },
   "runtime_overlay_paths": [
     "packs.py",
@@ -36,24 +35,24 @@
   ],
   "stable_rollback_version": "4.0.2.3",
   "pending_runtime_overlay_paths": [],
-  "release_notes": "techpanda/release-notes-v4.0.2.4b10.md",
-  "checksums_file": "techpanda/dist/SHA256SUMS-v4.0.2.4b10.txt",
+  "release_notes": "techpanda/release-notes-v4.0.2.4b11.md",
+  "checksums_file": "techpanda/dist/SHA256SUMS-v4.0.2.4b11.txt",
   "release_assets": [
     "neonplan3d.zip",
-    "techpanda-air-devices-v1.fp3dpack",
+    "techpanda-air-devices-v2.fp3dpack",
     "techpanda-smart-rgb-lighting-v2.fp3dpack",
     "techpanda-water-tanks-v4.fp3dpack",
     "techpanda-smart-rgb-ha-examples.zip",
-    "SHA256SUMS-v4.0.2.4b10.txt"
+    "SHA256SUMS-v4.0.2.4b11.txt"
   ],
   "frontend_bundle_sizes_kb": {
     "neonplan3d.js": 805.2,
-    "neonplan3d-3d.js": 936.5,
+    "neonplan3d-3d.js": 939.9,
     "neonplan3d-editor.js": 1154.7,
     "neonplan3d-infrastructure.js": 46.7,
     "neonplan3d-smart-rgb.js": 52.3,
-    "neonplan3d-air-purifier.js": 24.3
+    "neonplan3d-air-purifier.js": 26.6
   },
-  "published_commit": "b1efbb2186db7acbd712c6bbef2200753069c852",
-  "github_actions_run": 46191909174
+  "published_commit": null,
+  "github_actions_run": null
 }

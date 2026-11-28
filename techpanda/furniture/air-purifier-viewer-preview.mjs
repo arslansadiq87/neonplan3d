@@ -4,8 +4,9 @@ import { extname, join, normalize, resolve } from "node:path";
 import { createRequire } from "node:module";
 
 const root = resolve(import.meta.dirname, "../..");
-const output = resolve(root, "techpanda/furniture/dist/air-purifier-production-viewer-previews");
-const signedPack = JSON.parse(readFileSync(resolve(root, "techpanda/dist/techpanda-air-devices-v1.fp3dpack"), "utf8"));
+const signedPackPath = resolve(root, process.argv[2] ?? "techpanda/dist/techpanda-air-devices-v1.fp3dpack");
+const output = resolve(root, process.argv[3] ?? "techpanda/furniture/dist/air-purifier-production-viewer-previews");
+const signedPack = JSON.parse(readFileSync(signedPackPath, "utf8"));
 const pack = signedPack.payload;
 const packType = `pack:${pack.id}:custom_air_purifier`;
 mkdirSync(output, { recursive: true });
@@ -199,15 +200,18 @@ try {
     const off = viewer.packLive.get("purifier-off|rpm|spin||y|");
     const unavailable = viewer.packLive.get("purifier-unavailable|rpm|spin||y|");
     let lights = 0; viewer.scene.traverse((object) => { if (object.isLight) lights += 1; });
-    const glow = (id) => viewer.packLive.get(`${id}|power|glow|||`);
     return {
       liveKeys: [...viewer.packLive.keys()],
       active: active && { target: active.target, value: active.value, rotation: active.mesh.rotation.y },
       off: off && { target: off.target, value: off.value, rotation: off.mesh.rotation.y },
       unavailable: unavailable && { target: unavailable.target, value: unavailable.value, rotation: unavailable.mesh.rotation.y },
-      activeGlow: glow("purifier-active")?.mat?.color.getHexString(),
-      offGlow: glow("purifier-off")?.mat?.color.getHexString(),
-      freshGlow: glow(freshId) && { targetIsUnbound: Number.isNaN(glow(freshId).target), color: glow(freshId).mat.color.getHexString(), rest: glow(freshId).rest.toString(16).padStart(6, "0") },
+      activeDisplay: viewer.purifierDisplays.get("purifier-active") && { visible: viewer.purifierDisplays.get("purifier-active").group.visible, signature: viewer.purifierDisplays.get("purifier-active").signature },
+      activeDisplayPixels: (() => { const c = viewer.purifierDisplays.get("purifier-active")?.canvas.getContext("2d"); if (!c) return 0; const d = c.getImageData(0, 0, 256, 144).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] * 1.25 && d[i + 1] > d[i + 2] * 1.05) n++; return n; })(),
+      offDisplay: viewer.purifierDisplays.get("purifier-off") && { visible: viewer.purifierDisplays.get("purifier-off").group.visible },
+      unavailableDisplay: viewer.purifierDisplays.get("purifier-unavailable") && { visible: viewer.purifierDisplays.get("purifier-unavailable").group.visible },
+      freshDisplay: viewer.purifierDisplays.get(freshId) && { visible: viewer.purifierDisplays.get(freshId).group.visible },
+      activeBladeCount: active?.mesh.geometry.attributes.position.count,
+      displayCount: viewer.purifierDisplays.size,
       sceneLights: lights,
       floors: [...viewer.floorMap.keys()],
       apart: [...viewer.floorMap].map(([id, floor]) => ({ id, y: floor.y, target: floor.ty, elevation: floor.floor.elevation })),
@@ -216,9 +220,11 @@ try {
   // The request set is tracked from the browser's actual bundle requests, including the production viewer entry.
   const productionRequests = [...requested];
   if (!productionRequests.some((path) => path.endsWith("/neonplan3d.js")) || !productionRequests.some((path) => path.endsWith("/neonplan3d-3d.js"))) throw new Error(`Production integration/viewer bundles were not loaded: ${productionRequests.join(", ")}`);
-  if (!productionBundleProof.active || productionBundleProof.active.target !== 1 || !productionBundleProof.off || productionBundleProof.off.target !== 0 || !productionBundleProof.unavailable || productionBundleProof.unavailable.target !== 0) throw new Error(`Live rendering values did not follow confirmed fan state: ${JSON.stringify(productionBundleProof)}`);
-  if (productionBundleProof.activeGlow === productionBundleProof.offGlow) throw new Error(`Power glow did not distinguish on and off states: ${JSON.stringify(productionBundleProof)}`);
-  if (!productionBundleProof.freshGlow?.targetIsUnbound || productionBundleProof.freshGlow.color !== productionBundleProof.freshGlow.rest) throw new Error(`Unbound purifier did not retain its neutral rest appearance: ${JSON.stringify(productionBundleProof.freshGlow)}`);
+  if (!productionBundleProof.active || productionBundleProof.active.target !== 168 || !productionBundleProof.off || productionBundleProof.off.target !== 0 || !productionBundleProof.unavailable || productionBundleProof.unavailable.target !== 0) throw new Error(`Live rendering values did not follow confirmed fan state and scaled RPM: ${JSON.stringify(productionBundleProof)}`);
+  if (productionBundleProof.activeDisplay?.signature !== "7.0|#45c878" || !productionBundleProof.activeDisplay.visible || productionBundleProof.offDisplay.visible || productionBundleProof.unavailableDisplay.visible || productionBundleProof.freshDisplay.visible) throw new Error(`PM2.5 display did not follow bound, powered, valid readings: ${JSON.stringify(productionBundleProof)}`);
+  if (productionBundleProof.activeDisplayPixels < 50) throw new Error(`Production PM2.5 canvas did not render visible band-colored digits: ${JSON.stringify(productionBundleProof)}`);
+  if (!productionBundleProof.activeBladeCount || productionBundleProof.activeBladeCount < 60) throw new Error(`Five-blade fan geometry missing from production viewer: ${JSON.stringify(productionBundleProof)}`);
+  if (productionBundleProof.displayCount !== 4) throw new Error(`Furniture rebuild created duplicate or missing purifier displays: ${JSON.stringify(productionBundleProof)}`);
   if (productionBundleProof.sceneLights !== 0) throw new Error(`Purifier unexpectedly created conventional room lighting: ${productionBundleProof.sceneLights} Three.js light objects`);
 
   // Spinner changes while confirmed on; it remains fixed for off/unavailable and when status reports fan_off.
@@ -231,6 +237,57 @@ try {
     return ["purifier-active", "purifier-off", "purifier-unavailable"].map((id) => ({ id, rotation: viewer.packLive.get(`${id}|rpm|spin||y|`)?.mesh.rotation.y, target: viewer.packLive.get(`${id}|rpm|spin||y|`)?.target }));
   });
   if (Math.abs(stillness[0].rotation - activeRotation) < 0.01 || Math.abs(stillness[1].rotation - offRotation) > 0.001 || Math.abs(stillness[2].rotation - unavailableRotation) > 0.001) throw new Error(`Fan animation did not track confirmed operation: ${JSON.stringify(stillness)}`);
+
+  const rpmScaling = [];
+  for (const rpm of [420, 9999, 840]) {
+    await page.evaluate((value) => {
+      const panel = window.fp3dPanel, states = { ...panel.hass.states, "sensor.air_purifier_rpm_live": { ...panel.hass.states["sensor.air_purifier_rpm_live"], state: String(value) } };
+      panel.hass = { ...panel.hass, states };
+      panel.renderRoot.querySelector("fp3d-view3d").viewer.setLiveStates(states, () => null);
+    }, rpm);
+    await page.waitForFunction((value) => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packLive.get("purifier-active|rpm|spin||y|")?.target === (value === 9999 ? 180 : value / 5), {}, rpm, { timeout: 5000 });
+    rpmScaling.push(await page.evaluate(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packLive.get("purifier-active|rpm|spin||y|").target));
+  }
+  if (JSON.stringify(rpmScaling) !== JSON.stringify([84, 180, 168])) throw new Error(`Fan visual RPM scaling/cap failed: ${JSON.stringify(rpmScaling)}`);
+
+  const bandChecks = [];
+  for (const [pm, color] of [[9, "#45c878"], [9.1, "#e7c84b"], [35.5, "#f39a42"], [55.5, "#e7514d"], [125.5, "#a45bd5"], [225.5, "#a45bd5"], [7, "#45c878"]]) {
+    await page.evaluate((value) => {
+      const panel = window.fp3dPanel, states = { ...panel.hass.states, "sensor.air_purifier_pm25_live": { ...panel.hass.states["sensor.air_purifier_pm25_live"], state: String(value) } };
+      panel.hass = { ...panel.hass, states };
+      panel.renderRoot.querySelector("fp3d-view3d").viewer.setLiveStates(states, () => null);
+    }, pm);
+    const signature = await page.evaluate(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.purifierDisplays.get("purifier-active").signature);
+    if (!signature.endsWith(`|${color}`)) throw new Error(`PM2.5 production color band failed for ${pm}: ${signature}`);
+    bandChecks.push({ pm, signature });
+  }
+
+  const payloadFallback = await page.evaluate(() => {
+    const panel = window.fp3dPanel, viewer = panel.renderRoot.querySelector("fp3d-view3d").viewer;
+    const purifier = viewer.floorMap.get("air-ground").floor.furniture.find((item) => item.id === "purifier-active");
+    const originalBinds = { ...purifier.binds }, originalStatus = panel.hass.states["sensor.air_purifier_status"];
+    delete purifier.binds.pm25;
+    const states = { ...panel.hass.states, "sensor.air_purifier_status": { ...originalStatus, attributes: { ...originalStatus.attributes, pm25: 18 } } };
+    viewer.setLiveStates(states, () => null);
+    const signature = viewer.purifierDisplays.get("purifier-active").signature;
+    purifier.binds = originalBinds;
+    viewer.setLiveStates(panel.hass.states, () => null);
+    return signature;
+  });
+  if (payloadFallback !== "18.0|#e7c84b") throw new Error(`Explicit status-payload fallback failed: ${payloadFallback}`);
+
+  await page.evaluate(() => {
+    const panel = window.fp3dPanel, states = { ...panel.hass.states, "sensor.air_purifier_status": { ...panel.hass.states["sensor.air_purifier_status"], attributes: { ...panel.hass.states["sensor.air_purifier_status"].attributes, pms_warm: false } } };
+    panel.hass = { ...panel.hass, states };
+    panel.renderRoot.querySelector("fp3d-view3d").viewer.setLiveStates(states, () => null);
+  });
+  const warmingDisplay = await page.evaluate(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.purifierDisplays.get("purifier-active").signature);
+  if (warmingDisplay !== "--|#71808a") throw new Error(`Sensor warm-up did not suppress an unverified PM2.5 reading: ${warmingDisplay}`);
+  await page.evaluate(() => {
+    const panel = window.fp3dPanel, states = { ...panel.hass.states, "sensor.air_purifier_status": { ...panel.hass.states["sensor.air_purifier_status"], attributes: { ...panel.hass.states["sensor.air_purifier_status"].attributes, pms_warm: true } } };
+    panel.hass = { ...panel.hass, states };
+    panel.renderRoot.querySelector("fp3d-view3d").viewer.setLiveStates(states, () => null);
+  });
 
   await page.evaluate(() => {
     const panel = window.fp3dPanel, v = panel.renderRoot.querySelector("fp3d-view3d").viewer;
@@ -254,14 +311,37 @@ try {
     const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
     const spin = viewer.packLive.get("purifier-active|rpm|spin||y|");
     const status = viewer.packLive.get("purifier-active|status|blink|||");
-    return { spinTarget: spin?.target, spinRotation: spin?.mesh.rotation.y, before, statusTarget: status?.target, statusColor: status?.mat?.color.getHexString() };
+    const display = viewer.purifierDisplays.get("purifier-active");
+    return { spinTarget: spin?.target, spinRotation: spin?.mesh.rotation.y, before, statusTarget: status?.target, statusColor: status?.mat?.color.getHexString(), displayVisible: display?.group.visible, display: display?.signature };
   }, unavailableAtStop);
-  if (unavailableStopped.spinTarget !== 0 || unavailableStopped.statusTarget !== 0 || Math.abs(unavailableStopped.spinRotation - unavailableStopped.before) > 0.001) throw new Error(`Unavailable state animated the purifier: ${JSON.stringify(unavailableStopped)}`);
+  if (unavailableStopped.spinTarget !== 0 || unavailableStopped.statusTarget !== -1 || unavailableStopped.statusColor !== "b88755" || Math.abs(unavailableStopped.spinRotation - unavailableStopped.before) > 0.001 || !unavailableStopped.displayVisible || unavailableStopped.display !== "--|#71808a") throw new Error(`Unavailable state did not stop the fan, suppress PM2.5 and retain a static muted warning: ${JSON.stringify(unavailableStopped)}`);
+
+  await page.evaluate(() => {
+    const panel = window.fp3dPanel, states = { ...panel.hass.states };
+    states["sensor.air_purifier_status"] = { ...states["sensor.air_purifier_status"], state: "error" };
+    states["sensor.air_purifier_rpm_live"] = { ...states["sensor.air_purifier_rpm_live"], state: "0" };
+    panel.hass = { ...panel.hass, states };
+    const view = panel.renderRoot.querySelector("fp3d-view3d");
+    view.hass = panel.hass;
+    view.viewer.setLiveStates(view.hass.states, () => null);
+  });
+  await page.waitForFunction(() => {
+    const live = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.viewer?.packLive.get("purifier-active|status|blink|||");
+    return live?.target === -1 && live.value === -1;
+  }, { timeout: 5000 });
+  const faultBefore = await page.evaluate(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packLive.get("purifier-active|status|blink|||").mat.color.getHexString());
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 700)));
+  const faultAfter = await page.evaluate(() => {
+    const live = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packLive.get("purifier-active|status|blink|||");
+    return { target: live.target, color: live.mat.color.getHexString(), fanTarget: window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packLive.get("purifier-active|rpm|spin||y|").target };
+  });
+  if (faultBefore !== "b88755" || faultAfter.target !== -1 || faultAfter.color !== faultBefore || faultAfter.fanTarget !== 0) throw new Error(`Purifier fault state was not static and restrained: ${JSON.stringify({ faultBefore, faultAfter })}`);
 
   // Restore a live state and inspect the real lazy manager/readings and explicit Home Assistant service target.
   await page.evaluate(() => {
     const panel = window.fp3dPanel, states = { ...panel.hass.states };
     states["sensor.air_purifier_status"] = { ...states["sensor.air_purifier_status"], state: "running" };
+    states["sensor.air_purifier_rpm_live"] = { ...states["sensor.air_purifier_rpm_live"], state: "840" };
     states["sensor.air_purifier_status_2"] = { ...states["sensor.air_purifier_status_2"], state: "idle", attributes: { ...states["sensor.air_purifier_status_2"].attributes, fan_on: false } };
     panel.hass = { ...panel.hass, states };
     panel._mode = "air-purifier"; panel.requestUpdate();
@@ -274,7 +354,7 @@ try {
     manager.renderRoot.querySelector(".actions button")?.click();
     return { values, selectedBindings, calls: window.__airCalls };
   });
-  for (const [label, expected] of [["PM2.5", "7 µg/m³"], ["Air quality", "3"], ["Fan RPM", "840 rpm"], ["Fan speed", "42 %"], ["Mode", "Auto"], ["Sensor online", "On"], ["Wi-Fi", "On"]]) if (managerStatus.values[label] !== expected) throw new Error(`Missing live status ${label}: ${JSON.stringify(managerStatus.values)}`);
+  for (const [label, expected] of [["PM2.5 concentration", "7.0 µg/m³"], ["PM2.5 reference band", "Good"], ["Air quality sensor", "3"], ["Fan RPM", "840 rpm"], ["Fan speed", "42 %"], ["Mode", "Auto"], ["Sensor online", "On"], ["Wi-Fi", "On"], ["Sensor warm-up", "Ready"]]) if (managerStatus.values[label] !== expected) throw new Error(`Missing live status ${label}: ${JSON.stringify(managerStatus.values)}`);
   if (managerStatus.calls.length !== 1 || managerStatus.calls[0].domain !== "switch" || managerStatus.calls[0].service !== "turn_off" || managerStatus.calls[0].data.entity_id !== "switch.air_purifier_power") throw new Error(`Power control did not target the explicitly bound switch: ${JSON.stringify(managerStatus.calls)}`);
   await page.screenshot({ path: join(output, "production-manager-active-status.png"), fullPage: true });
   const managerStates = await page.evaluate(async (newId) => {
@@ -291,13 +371,19 @@ try {
     const unbound = { values: values(), disabled: manager.renderRoot.querySelector(".actions button")?.disabled };
     return { off, unavailable, unbound, calls: window.__airCalls, newId };
   }, newItem.id);
-  if (managerStates.off.values["Wi-Fi"] !== "Off" || !managerStates.off.warning.includes("Wi-Fi disconnected") || managerStates.off.values["PM2.5"] !== "18 µg/m³" || managerStates.off.values["Mode"] !== "Manual") throw new Error(`Wi-Fi/disconnected purifier readings were incorrect: ${JSON.stringify(managerStates.off)}`);
-  if (managerStates.unavailable.values["PM2.5"] !== "Unavailable" || managerStates.unavailable.values["Air quality"] !== "Unavailable" || managerStates.unavailable.values["Fan RPM"] !== "Unavailable" || managerStates.unavailable.values["Fan speed"] !== "Unavailable" || managerStates.unavailable.values["Mode"] !== "Unavailable" || managerStates.unavailable.values["Wi-Fi"] !== "Unavailable" || !managerStates.unavailable.disabled) throw new Error(`Unavailable entities displayed fabricated values or allowed control: ${JSON.stringify(managerStates.unavailable)}`);
-  if (managerStates.unbound.values["PM2.5"] !== "Not linked" || managerStates.unbound.values["Power"] !== "Not linked" || !managerStates.unbound.disabled) throw new Error(`New purifier inherited live state: ${JSON.stringify(managerStates.unbound)}`);
+  if (managerStates.off.values["Wi-Fi"] !== "Off" || !managerStates.off.warning.includes("Wi-Fi disconnected") || managerStates.off.values["PM2.5 concentration"] !== "--" || managerStates.off.values["Mode"] !== "Manual") throw new Error(`Wi-Fi/disconnected purifier readings were incorrect: ${JSON.stringify(managerStates.off)}`);
+  if (managerStates.unavailable.values["PM2.5 concentration"] !== "--" || managerStates.unavailable.values["Air quality sensor"] !== "Unavailable" || managerStates.unavailable.values["Fan RPM"] !== "Unavailable" || managerStates.unavailable.values["Fan speed"] !== "Unavailable" || managerStates.unavailable.values["Mode"] !== "Unavailable" || managerStates.unavailable.values["Wi-Fi"] !== "Unavailable" || !managerStates.unavailable.disabled) throw new Error(`Unavailable entities displayed fabricated values or allowed control: ${JSON.stringify(managerStates.unavailable)}`);
+  if (managerStates.unbound.values["PM2.5 concentration"] !== "Not linked" || managerStates.unbound.values["Power"] !== "Not linked" || !managerStates.unbound.disabled) throw new Error(`New purifier inherited live state: ${JSON.stringify(managerStates.unbound)}`);
   if (managerStates.calls.length !== 2 || managerStates.calls[0].data.entity_id !== "switch.air_purifier_power" || managerStates.calls[1].data.entity_id !== "switch.air_purifier_power_2" || managerStates.calls.some((call) => call.domain !== "switch")) throw new Error(`A purifier control targeted an unbound or non-switch entity: ${JSON.stringify(managerStates.calls)}`);
   await page.evaluate(() => { const p = window.fp3dPanel; p._mode = "view"; p._floorId = "air-ground"; p.requestUpdate(); });
   await page.waitForFunction(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.floorId === "air-ground");
   await page.screenshot({ path: join(output, "production-view-individual-floor.png"), fullPage: true });
+  await page.evaluate(() => {
+    const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
+    viewer.controls.view.target.set(1.2, 0.56, 1.24); viewer.controls.view.radius = 1.4; viewer.controls.view.theta = 0; viewer.controls.view.phi = 1.48; viewer.invalidate();
+  });
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  await page.screenshot({ path: join(output, "production-pm25-screen-closeup.png"), fullPage: true });
 
   const layout = async (explode, filename) => {
     await page.evaluate((value) => { const p = window.fp3dPanel; p._mode = "view"; p._floorId = null; p._explode = value; p.requestUpdate(); }, explode);
@@ -340,8 +426,14 @@ try {
   const edited = persisted.find((item) => item.id === "purifier-off");
   const freshAfterRefresh = persisted.find((item) => item.id === newItem.id);
   if (!edited || edited.binds?.status !== "sensor.air_purifier_status_2_alt" || !freshAfterRefresh || freshAfterRefresh.binds || freshAfterRefresh.entity || freshAfterRefresh.power) throw new Error(`Bindings or new-item neutrality did not survive browser refresh: ${JSON.stringify(persisted)}`);
+  const persistedDisplay = await page.evaluate(() => {
+    const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.viewer;
+    const display = viewer?.purifierDisplays.get("purifier-active");
+    return { visible: display?.group.visible, signature: display?.signature, displays: viewer?.purifierDisplays.size };
+  });
+  if (!persistedDisplay.visible || persistedDisplay.signature !== "7.0|#45c878" || persistedDisplay.displays !== 4) throw new Error(`PM2.5 display did not restore from saved bindings after browser refresh: ${JSON.stringify(persistedDisplay)}`);
   if (failed.length || errors.length) throw new Error(`Browser failures: ${JSON.stringify({ failed, errors })}`);
-  const report = { runtime: "custom_components/neonplan3d/frontend production bundles", requestedBundles: productionRequests, newItem, managerStatus: managerStatus.values, instanceManagerStates: managerStates, mockedServiceCalls: managerStates.calls, fan: { movingOn: true, stationaryOff: true, stationaryUnavailable: true, unavailableStopped }, sceneLights: productionBundleProof.sceneLights, apartWorldSeparation: apartWorld, stackedWorldSeparation: stackedWorld, persistedAfterRefresh: persisted, screenshots: output, networkFailures: failed, browserErrors: errors };
+  const report = { runtime: "custom_components/neonplan3d/frontend production bundles", signedPack: signedPackPath, packRelease: pack.release, requestedBundles: productionRequests, newItem, managerStatus: managerStatus.values, instanceManagerStates: managerStates, mockedServiceCalls: managerStates.calls, fan: { movingOn: true, stationaryOff: true, stationaryUnavailable: true, rpmScaling, cappedVisualRpm: Math.max(...rpmScaling), unavailableStopped }, display: { valid: productionBundleProof.activeDisplay, pixels: productionBundleProof.activeDisplayPixels, colorBands: bandChecks, payloadFallback, warming: warmingDisplay, unavailable: unavailableStopped.display, restoredAfterRefresh: persistedDisplay, uniqueInstances: productionBundleProof.displayCount }, fault: { before: faultBefore, ...faultAfter, staticForMs: 700 }, sceneLights: productionBundleProof.sceneLights, apartWorldSeparation: apartWorld, stackedWorldSeparation: stackedWorld, persistedAfterRefresh: persisted, screenshots: output, networkFailures: failed, browserErrors: errors };
   writeFileSync(join(output, "production-viewer-verification.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally {

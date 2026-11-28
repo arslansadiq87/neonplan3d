@@ -66,6 +66,24 @@ const ROBOT_LED: Record<RobotInfo["mode"], number> = { cleaning: 0x37e0ff, retur
 
 export type { OpeningState } from "./openings.ts";
 
+function purifierDisplayReading(f: Furniture, states: Record<string, HassEntity>): { value: string; color: string } {
+  const empty = { value: "--", color: "#71808a" };
+  const b = f.binds ?? {}, p = b.power ? states[b.power] : undefined;
+  if (p?.state.toLowerCase() !== "on") return empty;
+  const s = b.status ? states[b.status] : undefined, a = s?.attributes ?? {};
+  if (airPurifierStatusUnavailable(f, states)) return empty;
+  const e = b.pm25 ? states[b.pm25] : undefined, raw = b.pm25 ? e?.state : a.pm25;
+  if (b.pm25 && (!e || ["unknown", "unavailable"].includes(e.state.toLowerCase()))) return empty;
+  let n = Number(raw), unit = String(e?.attributes.unit_of_measurement ?? a.pm25_unit ?? "µg/m³").toLowerCase().replace(/\s/g, "");
+  if (!Number.isFinite(n) || n < 0) return empty;
+  if (unit.startsWith("mg/")) n *= 1000;
+  else if (!["µg/m³", "µg/m3", "μg/m³", "μg/m3", "ug/m³", "ug/m3"].includes(unit)) return empty;
+  const bad = (v: unknown) => [false, 0, "false", "off", "offline", "disconnected", "unavailable", "unknown", "invalid", "not_ready"].includes(v as never) || String(v).toLowerCase().startsWith("warm");
+  if ([b.online, b.wifi].some(id => id && (!states[id] || bad(states[id].state))) || [a.sensor_online, a.wifi_connected, a.pms_powered, a.pms_warm, a.measurement_valid, a.pm25_valid].some(v => v !== undefined && bad(v))) return empty;
+  n = Math.floor(n * 10) / 10;
+  return { value: n.toFixed(1), color: n <= 9 ? "#45c878" : n <= 35.4 ? "#e7c84b" : n <= 55.4 ? "#f39a42" : n <= 125.4 ? "#e7514d" : "#a45bd5" };
+}
+
 export type Quality = "auto" | "low" | "high";
 export type WallMode = "auto" | "cut";
 
@@ -756,9 +774,11 @@ export class FloorplanViewer {
   private spinSpeeds = new Map<string, number>();
   private spinMat: MeshBasicMaterial | null = null;
   /** Live parts of pack items (3.4): a model per item and group (slot + kind) at its pivot, moved to its value. */
-  private packLive = new Map<string, { group: Group; inner: Group; mesh: Mesh; edges: LineSegments | null; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; floorId: string; y: number; sig: string; target: number; value: number; underground: boolean }>();
+  private packLive = new Map<string, { group: Group; inner: Group; mesh: Mesh; edges: LineSegments | null; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; floorId: string; y: number; sig: string; target: number; value: number; underground: boolean; airPurifier: boolean }>();
   private liveValues = new Map<string, number>();
   private liveLast = 0;
+  private purifierDisplays = new Map<string, { group: Group; mesh: Mesh; texture: CanvasTexture; canvas: HTMLCanvasElement; signature: string }>();
+  private purifierStates: Record<string, HassEntity> = {};
   private fanLast = 0;
   private fanTimer: ReturnType<typeof setTimeout> | undefined;
   private floorStack: FloorStack = "dim";
@@ -2765,6 +2785,10 @@ export class FloorplanViewer {
     this.controls.dispose();
     this.clear();
     this.disposeRetired();
+    for (const display of this.purifierDisplays.values()) {
+      display.mesh.geometry.dispose(); (display.mesh.material as Material).dispose(); display.texture.dispose();
+    }
+    this.purifierDisplays.clear();
     this.building = null;
     this.buildRoofMesh();
     this.ground.geometry.dispose();
@@ -3753,6 +3777,7 @@ export class FloorplanViewer {
     this.scene.add(wins);
     this.roof = { group, solarGroup, parts, below, solid, lines, solarSolid, solarLines, glass, live, solarLive, lives, wins, winSolid, winLines, winGlass, roofWinGlass };
     this.placeRoof();
+    this.syncAirPurifierDisplays();
   }
 
   /** How far the roof floats above its walls while it fades: none at all once it is fully shown (#556). */
@@ -5994,6 +6019,8 @@ export class FloorplanViewer {
 
   /** The live parts' values from Home Assistant: each group with its slot's entity (or the item's own with one slot). */
   setLiveStates(states: Record<string, HassEntity>, own: (furnitureId: string) => string | null): void {
+    this.purifierStates = states;
+    this.syncAirPurifierDisplays();
     const values = new Map<string, number>();
     for (const fv of this.floors) {
       for (const f of fv.floor.furniture) {
@@ -6008,8 +6035,16 @@ export class FloorplanViewer {
           } else {
             let value = ent ? bindValue(g.bind.kind, states[ent]) : NaN;
             if (isAirPurifier(f.type)) {
-              if (g.bind.kind === "spin" && !airPurifierFanConfirmed(f, states)) value = 0;
-              if (g.bind.kind === "blink" && g.bind.slot === "status" && airPurifierStatusUnavailable(f, states)) value = 0;
+              if (g.bind.kind === "spin") {
+                const rpm = ent ? Number(states[ent]?.state) : NaN;
+                value = airPurifierFanConfirmed(f, states) ? Math.min(180, Math.max(0, rpm / 5)) : 0;
+              }
+              if (g.bind.kind === "blink" && g.bind.slot === "status") {
+                const powerId = f.binds?.power;
+                const powerState = powerId ? states[powerId]?.state : undefined;
+                if (airPurifierStatusUnavailable(f, states) || (powerId && (!powerState || powerState === "unknown" || powerState === "unavailable"))) value = -1;
+                else if (powerState === "off" && value > 0.5) value = 0;
+              }
             }
             values.set(`${f.id}|${key}`, value);
           }
@@ -6019,6 +6054,53 @@ export class FloorplanViewer {
     // nothing live in the plan and nothing shown: no work
     if (!values.size && !this.packLive.size) return;
     this.setLiveParts(values);
+  }
+
+  /** One non-emissive, depth-tested front display per placed purifier; reused across scene rebuilds. */
+  private syncAirPurifierDisplays(): void {
+    const seen = new Set<string>();
+    for (const fv of this.floors) for (const f of fv.floor.furniture) {
+      if (!isAirPurifier(f.type)) continue;
+      seen.add(f.id);
+      let display = this.purifierDisplays.get(f.id);
+      if (!display) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256; canvas.height = 144;
+        const texture = new CanvasTexture(canvas);
+        texture.colorSpace = SRGBColorSpace;
+        const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: texture, toneMapped: false, depthTest: true, depthWrite: false, side: DoubleSide }));
+        const group = new Group(); group.add(mesh);
+        display = { group, mesh, texture, canvas, signature: "" };
+        this.purifierDisplays.set(f.id, display);
+      }
+      if (display.group.parent !== fv.group) fv.group.add(display.group);
+      const base = mountBase(fv.floor, f);
+      display.group.position.set(f.x, base, f.z);
+      display.group.rotation.y = -(f.rotation * DEG);
+      display.group.scale.x = f.mirror ? -1 : 1;
+      display.mesh.scale.set(f.w * 0.19, f.h * 0.07, 1);
+      display.mesh.position.set(0, f.h * 0.795, f.d * 0.458 + 0.001);
+      const powerId = f.binds?.power;
+      const powered = !!powerId && this.purifierStates[powerId]?.state?.toLowerCase() === "on";
+      display.group.visible = powered;
+      if (!powered) continue;
+      const reading = purifierDisplayReading(f, this.purifierStates);
+      const signature = `${reading.value}|${reading.color}`;
+      if (signature === display.signature) continue;
+      display.signature = signature;
+      const ctx = display.canvas.getContext("2d");
+      if (!ctx) continue;
+      ctx.clearRect(0, 0, 256, 144);
+      ctx.fillStyle = "#101923"; ctx.fillRect(0, 0, 256, 144);
+      ctx.fillStyle = reading.color; ctx.font = "600 74px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(reading.value, 128, 66);
+      ctx.font = "500 23px system-ui"; ctx.fillText("µg/m³", 128, 119);
+      display.texture.needsUpdate = true;
+    }
+    for (const [id, display] of this.purifierDisplays) if (!seen.has(id)) {
+      display.group.removeFromParent(); display.mesh.geometry.dispose();
+      (display.mesh.material as Material).dispose(); display.texture.dispose(); this.purifierDisplays.delete(id);
+    }
   }
 
   /** The live parts' models: one per item and group at its pivot, rebuilt when the item or the look changes. */
@@ -6071,7 +6153,7 @@ export class FloorplanViewer {
             group.position.set(f.x, base, f.z);
             group.rotation.y = -(f.rotation * DEG);
             if (f.mirror) group.scale.x = -1;
-            live = { group, inner, mesh, edges, mat, bind: made.bind, depth: made.depth, rest: made.rest, floorId: fv.floor.id, y: base + made.pivot[1], sig, target: NaN, value: NaN, underground: item.group === "underground_water_storage" };
+          live = { group, inner, mesh, edges, mat, bind: made.bind, depth: made.depth, rest: made.rest, floorId: fv.floor.id, y: base + made.pivot[1], sig, target: NaN, value: NaN, underground: item.group === "underground_water_storage", airPurifier: isAirPurifier(f.type) };
             this.packLive.set(id, live);
             this.poseLive(live, 0);
           }
@@ -6092,7 +6174,7 @@ export class FloorplanViewer {
   }
 
   /** A live part at its value: turned open, slid out, filled, tinted. */
-  private poseLive(l: { inner: Group; mesh: Mesh; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; value: number; underground?: boolean }, now: number): void {
+  private poseLive(l: { inner: Group; mesh: Mesh; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; value: number; underground?: boolean; airPurifier?: boolean }, now: number): void {
     const b = l.bind;
     // no entity linked: the part as the item was drawn before (closed, full, in its own colour)
     if (Number.isNaN(l.value)) {
@@ -6120,6 +6202,11 @@ export class FloorplanViewer {
         l.mesh.scale.y = l.underground ? Math.max(0, Math.min(1, v)) : Math.max(0.02, Math.min(1, v));
         break;
       case "blink": {
+        if (l.airPurifier) {
+          // Purifier status uses small, stable accents: cyan while running, muted amber for warnings, slate while idle.
+          l.mat?.color.setHex(v > 0.5 ? 0x38aeb8 : v < -0.5 ? 0xb88755 : 0x45586b);
+          break;
+        }
         // fine: green; off: a dim grey; a fault: red, pulsing
         const pulse = 0.55 + 0.45 * Math.abs(Math.sin(now / 350));
         l.mat?.color.setHex(v > 0.5 ? 0x3dff8a : v < -0.5 ? 0xff3b4f : 0x39414f);
@@ -6152,7 +6239,7 @@ export class FloorplanViewer {
         if (l.target > 0) {
           moving = true;
           l.value = l.target;
-          const turn = l.target * Math.PI * 2 * dt * (l.bind.amount ? l.bind.amount / 60 : 1);
+          const turn = l.airPurifier ? Math.min(180, l.target) * Math.PI * 2 * dt / 60 : l.target * Math.PI * 2 * dt * (l.bind.amount ? l.bind.amount / 60 : 1);
           const axis = l.bind.axis ?? "y";
           if (axis === "x") l.mesh.rotation.x -= turn;
           else if (axis === "z") l.mesh.rotation.z -= turn;
@@ -6172,7 +6259,7 @@ export class FloorplanViewer {
         l.value = Math.abs(l.target - l.value) <= step || l.bind.kind === "blink" ? l.target : l.value + Math.sign(l.target - l.value) * step;
         moving = true;
       }
-      if (l.bind.kind === "blink" && l.value < -0.5) moving = true;
+      if (l.bind.kind === "blink" && l.value < -0.5 && !l.airPurifier) moving = true;
       this.poseLive(l, now);
     }
     if (!moving) this.liveLast = 0;

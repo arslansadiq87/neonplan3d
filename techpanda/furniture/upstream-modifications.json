@@ -876,6 +876,22 @@
                                              "official_keys_preserved":  [
 
                                                                          ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/viewer3d.ts",
+                                             "change":  "Render purifier running/idle/fault status with stable cyan/slate/muted amber colors, stop unavailable status from using the generic pulsing fault effect, and preserve all other furniture status visuals.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/viewer3d.ts",
+                                             "change":  "Add one reusable, depth-tested, non-emissive PM2.5 display per purifier and apply valid bound readings after scene rebuilds; scale five-blade fan rotation from confirmed RPM with a fixed cap.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
                                          }
                                      ],
     "custom_source_outside_runtime":  "techpanda/furniture/",

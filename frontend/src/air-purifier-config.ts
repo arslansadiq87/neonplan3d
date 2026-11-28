@@ -51,10 +51,16 @@ export function airPurifierFanConfirmed(item: Furniture, states: Record<string, 
     const power = states[powerId];
     if (!power || power.state === "unknown" || power.state === "unavailable" || power.state.toLowerCase() !== "on") return false;
   }
+  for (const key of ["online", "wifi"]) {
+    const id = item.binds?.[key];
+    if (id && (!states[id] || ["unknown", "unavailable", "off", "false", "offline", "disconnected"].includes(states[id].state.toLowerCase()))) return false;
+  }
   const statusId = item.binds?.status;
   if (statusId) {
     const status = states[statusId];
     if (!status || status.state === "unknown" || status.state === "unavailable" || /^(off|idle|standby|sleep|stopped)$/i.test(status.state)) return false;
+    if (["sensor_online", "wifi_connected"].some(key => status.attributes[key] === false || status.attributes[key] === 0 || ["off", "false", "offline", "disconnected", "unavailable"].includes(String(status.attributes[key]).toLowerCase()))) return false;
+    if (/error|fault|failed|offline|disconnected/i.test(status.state)) return false;
     const fanOn = text(status.attributes.fan_on);
     if (fanOn === "Off") return false;
   }
@@ -65,6 +71,47 @@ export function airPurifierStatusUnavailable(item: Furniture, states: Record<str
   const id = item.binds?.status;
   const state = id ? states[id]?.state : undefined;
   return !!id && (!state || state === "unknown" || state === "unavailable");
+}
+
+export interface AirPurifierPm25 { value: number | null; band: string; color: string }
+/** EPA 24-hour PM2.5 breakpoints are reference concentration bands; instantaneous readings are not official AQI. */
+export function airPurifierPm25Band(value: number | null): { name: string; color: string } {
+  if (value === null || !Number.isFinite(value) || value < 0) return { name: "Unavailable", color: "#71808a" };
+  const v = Math.floor(value * 10) / 10;
+  if (v <= 9) return { name: "Good", color: "#45c878" };
+  if (v <= 35.4) return { name: "Moderate", color: "#e7c84b" };
+  if (v <= 55.4) return { name: "Unhealthy for sensitive groups", color: "#f39a42" };
+  if (v <= 125.4) return { name: "Unhealthy", color: "#e7514d" };
+  if (v <= 225.4) return { name: "Very unhealthy", color: "#a45bd5" };
+  return { name: "Hazardous", color: "#a45bd5" };
+}
+
+/** Reads only explicitly linked entities or attributes on the explicitly linked status sensor. */
+export function airPurifierPm25(item: Furniture, states: Record<string, HassEntity>): AirPurifierPm25 {
+  const unavailable = { value: null, band: "Unavailable", color: "#71808a" };
+  const powerId = item.binds?.power;
+  if (!powerId || states[powerId]?.state?.toLowerCase() !== "on") return unavailable;
+  const statusId = item.binds?.status;
+  const status = statusId ? states[statusId] : undefined;
+  if (statusId && (!status || ["unknown", "unavailable"].includes(status.state.toLowerCase()))) return unavailable;
+  const attrs = status?.attributes ?? {};
+  const directId = item.binds?.pm25;
+  const direct = directId ? states[directId] : undefined;
+  if (directId && (!direct || ["unknown", "unavailable"].includes(direct.state.toLowerCase()))) return unavailable;
+  const valueRaw = directId ? direct?.state : attrs.pm25;
+  const raw = typeof valueRaw === "number" ? valueRaw : Number(valueRaw);
+  if (valueRaw === null || valueRaw === undefined || valueRaw === "" || !Number.isFinite(raw) || raw < 0) return unavailable;
+  const unit = String(direct?.attributes.unit_of_measurement ?? attrs.pm25_unit ?? "µg/m³").toLowerCase().replace(/\s/g, "");
+  const value = ["mg/m³", "mg/m3"].includes(unit) ? raw * 1000 : ["µg/m³", "µg/m3", "μg/m³", "μg/m3", "ug/m³", "ug/m3"].includes(unit) ? raw : NaN;
+  if (!Number.isFinite(value)) return unavailable;
+  const knownFalse = (v: unknown) => v === false || v === 0 || ["off", "false", "no", "offline", "disconnected", "not connected", "unavailable", "unknown", "invalid", "not_ready"].includes(String(v).toLowerCase());
+  for (const key of ["online", "wifi"]) {
+    const id = item.binds?.[key];
+    if (id && (!states[id] || knownFalse(states[id].state))) return unavailable;
+  }
+  if (["sensor_online", "wifi_connected", "pms_powered", "measurement_valid", "pm25_valid"].some(key => attrs[key] !== undefined && knownFalse(attrs[key])) || (attrs.pms_warm !== undefined && (knownFalse(attrs.pms_warm) || String(attrs.pms_warm).toLowerCase().startsWith("warm")))) return unavailable;
+  const band = airPurifierPm25Band(value);
+  return { value, band: band.name, color: band.color };
 }
 
 export interface AirPurifierStatus {
@@ -135,15 +182,19 @@ export function airPurifierStatus(item: Furniture, hass: HomeAssistant): AirPuri
   const mode = modeDirect !== undefined ? (modeDirect ?? UNAVAILABLE) : autoMode !== null ? (autoMode === "On" ? "Auto" : "Manual") : UNBOUND;
   const fanOn = text(attrs.fan_on) ?? (attrs.fan_rpm !== undefined ? (Number(text(attrs.fan_rpm) ?? 0) > 0 ? "On" : "Off") : boundStatus ? UNAVAILABLE : UNBOUND);
   const remoteOverride = text(attrs.remote_override) ?? UNBOUND;
+  const unit = (value: string, suffix: string) => value === UNBOUND || value === UNAVAILABLE || /\s(?:µg\/m³|μg\/m³|ug\/m³|mg\/m³|%|rpm)$/i.test(value) ? value : `${value} ${suffix}`;
+  const pm25 = directOrAttribute("pm25", "pm25");
+  const rpm = directOrAttribute("rpm", "fan_rpm");
+  const fanSpeed = directOrAttribute("fan_speed", "fan_speed_pct");
   return {
     power: directOrAttribute("power", "switch_on"),
     status: statusEntity && statusEntity.state !== "unknown" && statusEntity.state !== "unavailable" ? String(statusEntity.state) : boundStatus ? UNAVAILABLE : UNBOUND,
     online,
     wifi,
-    pm25: directOrAttribute("pm25", "pm25"),
+    pm25: unit(pm25, "µg/m³"),
     aq: directOrAttribute("aq", "aq"),
-    rpm: directOrAttribute("rpm", "fan_rpm"),
-    fanSpeed: directOrAttribute("fan_speed", "fan_speed_pct"),
+    rpm: unit(rpm, "rpm"),
+    fanSpeed: unit(fanSpeed, "%"),
     mode,
     physicalSwitch: directOrAttribute("physical_switch", "physical_switch_on"),
     ip: directOrAttribute("ip", "ip"),

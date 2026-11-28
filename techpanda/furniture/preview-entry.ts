@@ -87,9 +87,9 @@ const rgbStates: Record<string, { state: string; attributes: Record<string, unkn
   ] } },
 };
 if (item.id === "custom_air_purifier") {
-  rgbStates["switch.air_purifier_power"] = { state: purifierState === "on" ? "on" : "off", attributes: {} };
+  rgbStates["switch.air_purifier_power"] = { state: purifierState === "on" || purifierState === "fault" ? "on" : "off", attributes: {} };
   rgbStates["sensor.air_purifier_rpm_live"] = { state: purifierState === "on" ? "840" : "0", attributes: { unit_of_measurement: "rpm" } };
-  rgbStates["sensor.air_purifier_status"] = { state: purifierState === "unavailable" ? "unavailable" : purifierState === "on" ? "running" : "idle", attributes: {} };
+  rgbStates["sensor.air_purifier_status"] = { state: purifierState === "unavailable" ? "unavailable" : purifierState === "fault" ? "error" : purifierState === "on" ? "running" : "idle", attributes: {} };
 }
 (window as typeof window & { __tpSmartRgbStates?: Record<string, { state: string; attributes: Record<string, unknown> }> }).__tpSmartRgbStates = rgbStates;
 
@@ -148,7 +148,7 @@ for (const [key, group] of liveGroups(liveParts)) {
   const liquid = new Group();
   liquid.position.set(...made.pivot);
   const material = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
-  if (group.bind.kind === "blink") material.color.setHex(liveValue > 0.5 ? 0x3dff8a : liveValue < -0.5 ? 0xff3b4f : 0x39414f);
+  if (group.bind.kind === "blink") material.color.setHex(liveValue > 0.5 ? 0x38aeb8 : liveValue < -0.5 ? 0xb88755 : 0x45586b);
   if (group.bind.kind === "glow") material.color.setHex(made.rest).multiplyScalar(Number.isFinite(liveValue) ? 0.22 + 0.78 * Math.max(0, Math.min(1, liveValue)) : 1);
   const mesh = new Mesh(liveBuffer.geometry(), material);
   // The viewer's level pose scales around the fill part's bottom pivot in the same way.

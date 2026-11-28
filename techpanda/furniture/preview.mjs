@@ -89,14 +89,18 @@ try {
       { id: "underground-concrete-rotation-90", item: item.id, view: "iso", level: "50", rotation: 90, mount: -2 },
     ];
     if (item.id === "custom_air_purifier") return [
-      { id: "purifier-default-neutral", item: item.id, view: "iso", state: "neutral" },
+      { id: "purifier-neutral-isometric", item: item.id, view: "iso", state: "neutral" },
       { id: "purifier-powered-off", item: item.id, view: "iso", state: "off", power: "off" },
-      { id: "purifier-powered-on", item: item.id, view: "iso", state: "on", power: "on" },
-      { id: "purifier-sensor-unavailable", item: item.id, view: "iso", state: "unavailable", power: "off" },
+      { id: "purifier-powered-on-isometric", item: item.id, view: "iso", state: "on", power: "on" },
+      { id: "purifier-muted-fault", item: item.id, view: "iso", state: "fault", power: "on" },
+      { id: "purifier-unavailable", item: item.id, view: "iso", state: "unavailable", power: "off" },
+      { id: "purifier-top-neutral", item: item.id, view: "top", state: "neutral" },
+      { id: "purifier-top-active", item: item.id, view: "top", state: "on", power: "on" },
+      { id: "purifier-front-neutral", item: item.id, view: "front", state: "neutral" },
+      { id: "purifier-front-active", item: item.id, view: "front", state: "on", power: "on" },
+      { id: "purifier-side-neutral", item: item.id, view: "side", state: "neutral" },
       { id: "purifier-room-scene", item: item.id, view: "iso", scene: "room", state: "on", power: "on" },
-      { id: "purifier-front-grille", item: item.id, view: "front", state: "neutral" },
-      { id: "purifier-side-grille", item: item.id, view: "side", state: "neutral" },
-      { id: "purifier-resized", item: item.id, view: "iso", state: "on", power: "on", w: 0.36, d: 0.36, h: 0.78 },
+      { id: "purifier-resized", item: item.id, view: "iso", state: "neutral", w: 0.36, d: 0.36, h: 0.78 },
     ];
     return [];
   });

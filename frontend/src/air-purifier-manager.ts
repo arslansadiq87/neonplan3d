@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Building, Furniture } from "./model.ts";
 import type { HomeAssistant } from "./types.ts";
-import { AIR_PURIFIER_BINDINGS, airPurifierRows, airPurifierStatus, type AirPurifierSlot } from "./air-purifier-config.ts";
+import { AIR_PURIFIER_BINDINGS, airPurifierPm25, airPurifierRows, airPurifierStatus, type AirPurifierSlot } from "./air-purifier-config.ts";
 
 type DeviceRow = ReturnType<typeof airPurifierRows>[number];
 
@@ -65,6 +65,9 @@ class TechPandaAirPurifierManager extends LitElement {
   protected render() {
     const row = this.row;
     const status = row && this.hass ? airPurifierStatus(row.item, this.hass) : null;
+    const pm25Band = row && this.hass ? airPurifierPm25(row.item, this.hass.states) : null;
+    const pm25Linked = !!row && !!(row.item.binds?.pm25 || row.item.binds?.status);
+    const pm25Display = !pm25Linked ? "Not linked" : pm25Band?.value === null || pm25Band?.value === undefined ? "--" : `${pm25Band.value.toFixed(1)} µg/m³`;
     const powerId = row?.item.binds?.power;
     const powerState = this.state(powerId)?.state;
     const powerUnavailable = !powerId || !powerState || powerState === "unknown" || powerState === "unavailable";
@@ -77,15 +80,17 @@ class TechPandaAirPurifierManager extends LitElement {
         <section class="card"><h2>${row.item.name || "Custom Air Purifier"} · live status</h2><div class="fields">
           ${this.display("Power", status?.power ?? "Not linked")}${this.display("Purifier status", status?.status ?? "Not linked")}
           ${this.display("Sensor online", status?.online ?? "Not linked")}${this.display("Wi-Fi", status?.wifi ?? "Not linked")}
-          ${this.display("PM2.5", status?.pm25 ?? "Not linked")}${this.display("Air quality", status?.aq ?? "Not linked")}
+          ${this.display("PM2.5 concentration", pm25Display)}${this.display("PM2.5 reference band", pm25Band?.band ?? "Unavailable")}
+          ${this.display("Air quality sensor", status?.aq ?? "Not linked")}
           ${this.display("Fan running", status?.fanOn ?? "Not linked")}${this.display("Fan speed", status?.fanSpeed ?? "Not linked")}
           ${this.display("Fan RPM", status?.rpm ?? "Not linked")}${this.display("Mode", status?.mode ?? "Not linked")}
           ${this.display("Physical switch", status?.physicalSwitch ?? "Not linked")}${this.display("Remote override", status?.remoteOverride ?? "Not linked")}
           ${this.display("Remote power", status?.remotePower ?? "Not linked")}${this.display("PMS power", status?.pmsPowered ?? "Not linked")}
-          ${this.display("PMS warm", status?.pmsWarm ?? "Not linked")}${this.display("OTA error", status?.otaError ?? "Not linked")}
+          ${this.display("Sensor warm-up", status?.pmsWarm === "Off" ? "Warming up" : status?.pmsWarm === "On" ? "Ready" : status?.pmsWarm ?? "Not linked")}${this.display("OTA error", status?.otaError ?? "Not linked")}
           ${this.display("Firmware", status?.firmware ?? "Not linked")}${this.display("IP address", status?.ip ?? "Not linked")}
           ${this.display("mDNS host", status?.mdnsHost ?? "Not linked")}</div>
           ${warning.length ? html`<div class="warning">${warning.join(" · ")}</div>` : nothing}
+          <div class="sub" style="margin-top:10px">PM2.5 bands use EPA 24-hour concentration breakpoints as reference bands; an instantaneous sensor reading is not an official AQI score.</div>
           <div class="actions"><button ?disabled=${powerUnavailable || !powerId?.startsWith("switch.")} @click=${() => this.togglePower()}>${powerState === "on" ? "Turn purifier off" : "Turn purifier on"}</button><span class="muted">Uses the linked Home Assistant switch.</span></div>
         </section>
       </main>`}`;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AIR_PURIFIER_BINDINGS, AIR_PURIFIER_SLOTS, AIR_PURIFIER_TYPE, airPurifierFanConfirmed, airPurifierRows, airPurifierStatus, airPurifierStatusUnavailable, airPurifierWatched, isAirPurifier } from "./air-purifier-config.ts";
+import { AIR_PURIFIER_BINDINGS, AIR_PURIFIER_SLOTS, AIR_PURIFIER_TYPE, airPurifierFanConfirmed, airPurifierPm25, airPurifierPm25Band, airPurifierRows, airPurifierStatus, airPurifierStatusUnavailable, airPurifierWatched, isAirPurifier } from "./air-purifier-config.ts";
 import { bindValue, liveGroups } from "./live-parts.ts";
 import { emptyBuilding, newFloor, type Furniture } from "./model.ts";
 import { packType, setPacks } from "./packs.ts";
@@ -19,19 +19,20 @@ function placed(bindings: Record<string, string> | null = null): Furniture {
   return { id: "purifier-1", type, x: 1.2, z: -0.4, rotation: 90, w: item.size[0], d: item.size[1], h: item.size[2], variant: null, entity: null, power: null, binds: bindings } as Furniture;
 }
 
-test("air purifier pack has a stable furniture identity, realistic defaults and native part bounds", () => {
+test("air purifier pack keeps its placed identity and bindings with a simplified native model", () => {
   assert.equal(source.id, "studio.techpanda.air_devices");
-  assert.equal(source.release, 1);
+  assert.equal(source.release, 2);
   assert.equal(item.id, "custom_air_purifier");
   assert.equal(type, AIR_PURIFIER_TYPE);
   assert.deepEqual(item.size, [0.32, 0.32, 0.7]);
-  assert.ok(item.parts.length <= 60);
+  assert.ok(item.parts.length <= 24, "the stylized model should stay lightweight");
   assert.ok(item.parts.every(part => ["box", "cyl", "loft"].includes(part.shape)));
   assert.ok(item.parts.every(part => part.x - part.w / 2 >= -0.5 && part.x + part.w / 2 <= 0.5 && part.z - part.d / 2 >= -0.5 && part.z + part.d / 2 <= 0.5));
   assert.deepEqual(item.slots?.map(slot => slot.id), AIR_PURIFIER_SLOTS);
-  assert.deepEqual(item.parts.filter(part => part.bind?.kind === "spin").map(part => part.bind?.slot), ["rpm", "rpm", "rpm"]);
-  assert.equal(item.parts.filter(part => part.bind?.kind === "glow").length, 1);
+  assert.deepEqual(item.parts.filter(part => part.bind?.kind === "spin").map(part => part.bind?.slot), ["rpm", "rpm", "rpm", "rpm", "rpm"]);
+  assert.equal(item.parts.filter(part => part.bind?.kind === "glow").length, 0);
   assert.equal(item.parts.filter(part => part.bind?.kind === "blink").length, 1);
+  assert.ok(!item.tags?.includes("Xiaomi style"), "the item keeps its identity without claiming to copy a product");
 });
 
 test("entity contract suggests the provided Home Assistant ids without prebinding the furniture", () => {
@@ -63,7 +64,7 @@ test("native live parts stay neutral when unbound and follow power, RPM and unav
 
 test("fan animation requires positive RPM and is gated by bound power and available running status", () => {
   const purifier = placed({ power: "switch.air_purifier_power", status: "sensor.air_purifier_status", rpm: "sensor.air_purifier_rpm_live" });
-  const states = {
+  const states: Record<string, { entity_id: string; state: string; attributes: Record<string, unknown> }> = {
     "switch.air_purifier_power": { entity_id: "switch.air_purifier_power", state: "on", attributes: {} },
     "sensor.air_purifier_status": { entity_id: "sensor.air_purifier_status", state: "running", attributes: { fan_on: true } },
     "sensor.air_purifier_rpm_live": { entity_id: "sensor.air_purifier_rpm_live", state: "840", attributes: {} },
@@ -83,15 +84,47 @@ test("fan animation requires positive RPM and is gated by bound power and availa
   assert.equal(airPurifierFanConfirmed(purifier, states), false);
 });
 
-test("native geometry has one static body and three separate live groups with no duplicated blades", () => {
+test("PM2.5 display accepts valid bound measurements, rejects unavailable states, and uses documented reference bands", () => {
+  assert.deepEqual([0, 9, 9.1, 35.4, 35.5, 55.5, 125.5, 225.5].map(value => airPurifierPm25Band(value).color), ["#45c878", "#45c878", "#e7c84b", "#e7c84b", "#f39a42", "#e7514d", "#a45bd5", "#a45bd5"]);
+  assert.equal(airPurifierPm25Band(9).name, "Good");
+  assert.equal(airPurifierPm25Band(9.1).name, "Moderate");
+  const purifier = placed({ power: "switch.power", status: "sensor.status", pm25: "sensor.pm25" });
+  const states: Record<string, { entity_id: string; state: string; attributes: Record<string, unknown> }> = {
+    "switch.power": { entity_id: "switch.power", state: "on", attributes: {} },
+    "sensor.status": { entity_id: "sensor.status", state: "ready", attributes: { sensor_online: true, wifi_connected: true, pms_powered: true, pms_warm: true, measurement_valid: true } },
+    "sensor.pm25": { entity_id: "sensor.pm25", state: "12.3", attributes: { unit_of_measurement: "µg/m³" } },
+  };
+  assert.equal(airPurifierPm25(purifier, states).value, 12.3);
+  assert.equal(airPurifierPm25(purifier, states).band, "Moderate");
+  states["sensor.status"].attributes.pms_warm = "warming up";
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+  states["sensor.status"].attributes.pms_warm = false;
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+  states["sensor.status"].attributes.pms_warm = true;
+  states["sensor.status"].attributes.sensor_online = false;
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+  states["sensor.status"].attributes.sensor_online = true;
+  states["sensor.status"].attributes.measurement_valid = "invalid";
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+  states["sensor.status"].attributes.measurement_valid = true;
+  states["sensor.status"].attributes.pm25 = 21;
+  assert.equal(airPurifierPm25(placed({ power: "switch.power", status: "sensor.status" }), states).value, 21);
+  states["sensor.pm25"].state = "unavailable";
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+  states["sensor.pm25"].state = "12.3";
+  states["switch.power"].state = "off";
+  assert.equal(airPurifierPm25(purifier, states).value, null);
+});
+
+test("native geometry has one static body and five separate fan blades without duplication", () => {
   setPacks([pack]);
   const purifier = placed({ power: "switch.air_purifier_power", rpm: "sensor.air_purifier_rpm_live", status: "sensor.air_purifier_status" });
   const body = new GeoBuffer();
   const edges = new LineBuffer();
   pushFurniture(body, edges, new GeoBuffer(), purifier, 0, false);
   const groups = liveGroups(item.parts);
-  assert.equal(groups.size, 3);
-  assert.equal([...groups.values()].find(group => group.bind.kind === "spin")?.parts.length, 3);
+  assert.equal(groups.size, 2);
+  assert.equal([...groups.values()].find(group => group.bind.kind === "spin")?.parts.length, 5);
   assert.ok(body.count > 0);
   for (const [key] of groups) {
     const live = new GeoBuffer();
@@ -113,8 +146,8 @@ test("status panel prefers bound entities, reads status attributes and handles u
   assert.equal(value.wifi, "Off");
   assert.equal(value.pm25, "8 µg/m³");
   assert.equal(value.aq, "3");
-  assert.equal(value.rpm, "840");
-  assert.equal(value.fanSpeed, "42");
+  assert.equal(value.rpm, "840 rpm");
+  assert.equal(value.fanSpeed, "42 %");
   assert.equal(value.mode, "Auto");
   assert.equal(value.physicalSwitch, "Off");
   assert.equal(value.pmsPowered, "On");
