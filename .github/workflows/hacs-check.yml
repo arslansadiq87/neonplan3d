@@ -6,7 +6,7 @@ name: HACS download check
 
 on:
   schedule:
-    - cron: "41 */4 * * *"
+    - cron: "41 9 * * *"
   workflow_dispatch:
 
 jobs:
