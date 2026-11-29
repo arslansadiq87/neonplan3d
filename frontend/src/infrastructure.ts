@@ -17,6 +17,17 @@ export function infrastructureCategory(type: string): InfrastructureDevice["cate
   return null;
 }
 
+/** Neutral editable records for recognized placed equipment; never guesses bindings or network/camera configuration. */
+export function infrastructureInventoryDefaults(building: { floors: { id: string; furniture: { id: string; type: string }[] }[] }, plan: InfrastructurePlan): InfrastructureDevice[] {
+  const known = new Set(plan.devices.map(device => device.furnitureId));
+  return building.floors.flatMap(floor => floor.furniture.flatMap(item => {
+    const category = infrastructureCategory(item.type);
+    if (!category || known.has(item.id)) return [];
+    known.add(item.id);
+    return [{ id: `infra-${item.id}`, furnitureId: item.id, floorId: floor.id, category, enabled: true, interfaces: [], bindings: {} }];
+  }));
+}
+
 export type LinkKind = "ethernet" | "poe" | "coax" | "fiber" | "wireless" | "power";
 export interface NetworkInterface {
   id: string;

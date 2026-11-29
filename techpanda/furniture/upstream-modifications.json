@@ -53,7 +53,7 @@
                                          },
                                          {
                                              "path":  "custom_components/neonplan3d/frontend/neonplan3d-infrastructure.js",
-                                             "change":  "Generated lazy manager bundle, separate from the editor and main bundles.",
+                                             "change":  "Generated lazy manager bundle, separate from the editor and main bundles. Regenerated lazy infrastructure manager bundle with depth-tested labels, overlap suppression and current acceptance fixes.",
                                              "official_keys_preserved":  [
 
                                                                          ],
@@ -839,7 +839,7 @@
                                          },
                                          {
                                              "path":  "custom_components/neonplan3d/frontend/neonplan3d.js",
-                                             "change":  "Regenerated parent/view bundle with persisted inspection preference applied after lazy viewer startup.",
+                                             "change":  "Regenerated parent/view bundle with persisted inspection preference applied after lazy viewer startup. Regenerated panel bundle for persistent infrastructure visibility and plan-derived overlay restoration after remount.",
                                              "source_of_truth":  "techpanda/release.json",
                                              "official_keys_preserved":  [
 
@@ -847,7 +847,7 @@
                                          },
                                          {
                                              "path":  "custom_components/neonplan3d/frontend/neonplan3d-3d.js",
-                                             "change":  "Regenerated viewer bundle with latest-request lazy visibility state shared by tank rendering and floor scene rebuilds.",
+                                             "change":  "Regenerated viewer bundle with latest-request lazy visibility state shared by tank rendering and floor scene rebuilds. Regenerated native viewer bundle for infrastructure coverage, cable overlays, per-device/IP labels and independent CCTV/network visibility.",
                                              "source_of_truth":  "techpanda/release.json",
                                              "official_keys_preserved":  [
 
@@ -855,7 +855,7 @@
                                          },
                                          {
                                              "path":  "frontend/src/panel.ts",
-                                             "change":  "Add the TechPanda Air Purifier Extensions route, lazy manager loading when a purifier is placed, and saved furniture edit handling.",
+                                             "change":  "Add the TechPanda Air Purifier Extensions route, lazy manager loading when a purifier is placed, and saved furniture edit handling. Persist all seven independent infrastructure visibility choices and stop stale manager-event arrays from overwriting overlays derived from the saved plan after panel remount.  Remove transient manager route/Wi-Fi state from viewer bindings so panel remounts retain saved-plan-derived overlay geometry.",
                                              "official_keys_preserved":  [
 
                                                                          ],
@@ -892,6 +892,46 @@
                                              "official_keys_preserved":  [
 
                                                                          ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/components/view3d.ts",
+                                             "change":  "Create estimated camera coverage markers from configured CCTV furniture metadata when no HA camera entity is linked; derive saved cable and Wi-Fi overlays from plan metadata on viewer building updates. Rebuild derived cable and Wi-Fi overlays when saved metadata is present but the newly mounted viewer has no geometry; after lazy renderer loading, recompute from the latest plan.  Retry overlay derivation from saved Building.mods during forced device synchronization when a fresh dashboard viewer has no route or Wi-Fi geometry.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/infrastructure-manager.ts",
+                                             "change":  "Improve the lazy Infrastructure Manager overview/topology and empty guidance, retain route/Wi-Fi overlays when the manager closes, and expose connection ports plus metadata removal. Render restrained depth-tested billboard labels with screen-overlap reduction and distance-aware sizing while retaining native occlusion; preserve camera preview entity checks and editor-save route lifecycle.  Add world-space proximity suppression as a second guard for colocated device labels when projected screen rectangles alone do not overlap.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/viewer3d.ts",
+                                             "change":  "Hide camera frusta with CCTV equipment visibility while preserving the independent camera coverage toggle. Track cable geometry through equipment movement, route changes and floor transforms; render independent depth-tested device-name and IP billboards that follow furniture, respect equipment/floor visibility and remove stale labels.  Update native billboard anchors when furniture moves, independently filter label visibility by device category, and keep labels depth-tested against opaque scene geometry.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/infrastructure.ts",
+                                             "change":  "Create neutral infrastructure metadata defaults for recognized placed CCTV/network furniture without guessing bindings or assignments.",
+                                             "official_keys_preserved":  [
+
+                                                                         ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/infrastructure.test.ts",
+                                             "change":  "Cover inventory reconciliation idempotence and preservation of existing configured metadata. Verify same-floor endpoint movement and route edits update measured length, and cross-floor cable length uses true floor elevations.",
+                                             "official_keys_preserved":  [
+
+                                                                         ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
                                          }
                                      ],
     "custom_source_outside_runtime":  "techpanda/furniture/",

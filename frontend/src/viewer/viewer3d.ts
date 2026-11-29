@@ -608,7 +608,7 @@ export class FloorplanViewer {
   private readonly root = new Group();
   private infrastructureOverlay:Group|null=null;
   private infrastructureRouteTracks:{geometry:Geometry;a:string;b:string;ya:number;yb:number}[]=[];
-  renderInfrastructureRoutes(segments:{kind:string;a:{x:number;z:number;y?:number;floorId:string};b:{x:number;z:number;y?:number;floorId:string}}[],wifi:{x:number;z:number;y:number;radius:number;color?:string;opacity?:number}[]):void{if(!this.infrastructureOverlay){this.infrastructureOverlay=new Group();this.root.add(this.infrastructureOverlay);}this.infrastructureOverlay.traverse(o=>{const x=o as Mesh;x.geometry?.dispose();const m=x.material;if(m&&"dispose" in m)m.dispose();});this.infrastructureOverlay.clear();this.infrastructureRouteTracks=[];const colors:Record<string,number>={ethernet:0x28cfe2,poe:0x3bdd83,coax:0xf5ae38,fiber:0xb16cff,wireless:0x448cff,power:0xd16c77};for(const s of segments){const fa=this.floorMap.get(s.a.floorId),fb=this.floorMap.get(s.b.floorId);if(!fa||!fb)continue;const geo=new Geometry();geo.setAttribute("position",new Float32BufferAttribute([s.a.x,fa.floor.elevation+(s.a.y??.1),s.a.z,s.b.x,fb.floor.elevation+(s.b.y??.1),s.b.z],3));const mat=s.kind==="wireless"?new LineDashedMaterial({color:colors[s.kind],dashSize:.22,gapSize:.12}):new LineBasicMaterial({color:colors[s.kind]??0x28cfe2});const line=new LineSegments(geo,mat);if(s.kind==="wireless")line.computeLineDistances();this.infrastructureOverlay.add(line);this.infrastructureRouteTracks.push({geometry:geo,a:s.a.floorId,b:s.b.floorId,ya:s.a.y??.1,yb:s.b.y??.1});}for(const w of wifi){const mesh=new Mesh(new CircleGeometry(w.radius,48),new MeshBasicMaterial({color:w.color??"#2878ff",transparent:true,opacity:Math.max(0,Math.min(1,w.opacity??.12)),depthWrite:false,side:DoubleSide}));mesh.rotation.x=-Math.PI/2;mesh.position.set(w.x,w.y,w.z);mesh.userData.estimated=true;this.infrastructureOverlay.add(mesh);}this.invalidate();}
+  renderInfrastructureRoutes(segments:{kind:string;a:{x:number;z:number;y?:number;floorId:string};b:{x:number;z:number;y?:number;floorId:string}}[],wifi:{x:number;z:number;y:number;radius:number;color?:string;opacity?:number}[]):void{const draw=(globalThis as any).__tpDrawInfrastructureOverlay;if(!draw)return;if(!this.infrastructureOverlay){this.infrastructureOverlay=new Group();this.root.add(this.infrastructureOverlay);}this.infrastructureRouteTracks=draw(this.infrastructureOverlay,this.floorMap,segments,wifi,{Geometry,Float32BufferAttribute,LineDashedMaterial,LineBasicMaterial,LineSegments,Mesh,CircleGeometry,MeshBasicMaterial,DoubleSide});}
   private readonly patternTexture: CanvasTexture;
   private readonly blindTexture: CanvasTexture;
   private openingTargets = new Map<string, OpeningState>();
@@ -1126,21 +1126,21 @@ export class FloorplanViewer {
     this.cameraFrustumVisible = on;
     this.cameraGroundCoverageVisible = on;
     for (const fv of this.floors) {
-      fv.cameraFrustumMesh.visible = this.cameraFrustumVisible && !this.lowQuality && (fv.cameraFrustumMesh.geometry.getAttribute("position")?.count ?? 0) > 0;
+      fv.cameraFrustumMesh.visible = this.cctvEquipmentVisible && this.cameraFrustumVisible && !this.lowQuality && (fv.cameraFrustumMesh.geometry.getAttribute("position")?.count ?? 0) > 0;
       this.buildHalos(fv);
     }
     this.invalidate();
   }
 
-  setInfrastructureVisibility(_wifi: boolean, _connections: boolean): void {}
-
-  setInfrastructureLabels(names:boolean,ips:boolean):void{this.infrastructureLabelsVisible=names;this.infrastructureIpLabelsVisible=ips;this.labelsDirty=true;for(const d of this.devices){const p=this.devicePins.get(pinKey(d));if(!p)continue;const infra=d.id.startsWith("infra-camera:")||!!d.furnitureId&&this.infrastructureFurnitureIds.has(d.furnitureId);const caption=infra?(ips?this.infrastructureIpByFurniture.get(d.furnitureId??"")??"":names?d.name:""):d.caption??"";p.el.querySelector(".fp3d-dev-name")!.textContent=caption;}this.invalidate();}
+  setInfrastructureLabels(names:boolean,ips:boolean):void{this.infrastructureLabelsVisible=names;this.infrastructureIpLabelsVisible=ips;this.labelsDirty=true;for(const d of this.devices){const p=this.devicePins.get(pinKey(d));if(!p)continue;const infra=d.id.startsWith("infra-camera:")||!!d.furnitureId&&this.infrastructureFurnitureIds.has(d.furnitureId);p.el.querySelector(".fp3d-dev-name")!.textContent=infra?"":d.caption??"";}this.invalidate();}
   private infrastructureFurnitureIds=new Set<string>();
-  private infrastructureIpByFurniture=new Map<string,string>();
+  private infrastructureLabelEntries:{floorId:string;furnitureId:string;name:string;ip:string;category:string}[]=[];
+  private infrastructureLabelGroup:Group|null=null;
   private cctvEquipmentVisible=true;
   private networkEquipmentVisible=true;
-  setInfrastructureEquipmentVisibility(cctv:boolean,network:boolean):void{this.cctvEquipmentVisible=cctv;this.networkEquipmentVisible=network;for(const f of this.floors){f.cctvMesh.visible=cctv;f.networkMesh.visible=network;}this.invalidate();}
-  setInfrastructureDeviceLabels(furniture:Set<string>,ips:Map<string,string>):void{this.infrastructureFurnitureIds=furniture;this.infrastructureIpByFurniture=ips;this.setInfrastructureLabels(this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible);}
+  setInfrastructureEquipmentVisibility(cctv:boolean,network:boolean):void{this.cctvEquipmentVisible=cctv;this.networkEquipmentVisible=network;for(const f of this.floors){f.cctvMesh.visible=cctv;f.networkMesh.visible=network;f.cameraFrustumMesh.visible=cctv&&this.cameraFrustumVisible&&(f.cameraFrustumMesh.geometry.getAttribute("position")?.count??0)>0;}this.invalidate();}
+  setInfrastructureDeviceLabels(entries:{floorId:string;furnitureId:string;name:string;ip:string;category:string}[]):void{this.infrastructureLabelEntries=entries;this.infrastructureFurnitureIds=new Set(entries.map(e=>e.furnitureId));this.setInfrastructureLabels(this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible);}
+  private updateInfrastructureNativeLabels(w:number,h:number):void{const update=(globalThis as any).__tpUpdateInfrastructureLabels;if(!update||!this.infrastructureLabelEntries.length)return;if(!this.infrastructureLabelGroup){this.infrastructureLabelGroup=new Group();this.root.add(this.infrastructureLabelGroup);}update(this.infrastructureLabelGroup,this.floorMap,this.infrastructureLabelEntries,this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible,this.cctvEquipmentVisible,this.networkEquipmentVisible,this.camera,this.floorId,{w,h},{CanvasTexture,Mesh,MeshBasicMaterial,PlaneGeometry,DoubleSide,SRGBColorSpace,Vector3});}
 
   focusCamera(cameraId: string): void {
     const d = this.devices.find(marker => marker.cameraEntity === cameraId);
@@ -1221,7 +1221,7 @@ export class FloorplanViewer {
         el.querySelector(".fp3d-dev-text")!.textContent = d.text;
       }
       const infraPin=d.id.startsWith("infra-camera:")||!!d.furnitureId&&this.infrastructureFurnitureIds.has(d.furnitureId);
-      const caption = infraPin ? (this.infrastructureIpLabelsVisible ? this.infrastructureIpByFurniture.get(d.furnitureId??"")??"" : this.infrastructureLabelsVisible ? d.name : "") : d.caption ?? "";
+      const caption = infraPin ? "" : d.caption ?? "";
       if (pin.caption !== caption) {
         pin.caption = caption;
         el.querySelector(".fp3d-dev-name")!.textContent = caption;
@@ -4317,7 +4317,7 @@ export class FloorplanViewer {
     for (const d of this.devices) {
       if (d.model && d.floorId === fv.floor.id) {
         if (d.model === "camera_ceiling" && this.wallMode === "cut") continue;
-        if (d.cone === false || (d.model === "camera_wall" && (!this.cameraGroundCoverageVisible || d.projectGround === false))) continue;
+        if (d.cone === false || (d.model === "camera_wall" && (!this.cctvEquipmentVisible || !this.cameraGroundCoverageVisible || d.projectGround === false))) continue;
         // the camera's field of view on the floor: a faint wedge, red while it sees motion
         const a = (d.rotation ?? 0) * DEG;
         const dir: [number, number] = [-Math.sin(a), Math.cos(a)];
@@ -4575,7 +4575,7 @@ export class FloorplanViewer {
     const frustumMaterial = fv.cameraFrustumMesh.material as MeshBasicMaterial;
     frustumMaterial.color.set(0xffffff);
     frustumMaterial.opacity = this.devices.find(d => d.floorId === fv.floor.id && !!d.furnitureId && d.model === "camera_wall")?.coverageOpacity ?? 0.2;
-    fv.cameraFrustumMesh.visible = this.cameraFrustumVisible && frusta.count > 0;
+    fv.cameraFrustumMesh.visible = this.cctvEquipmentVisible && this.cameraFrustumVisible && frusta.count > 0;
   }
 
   /** Lit screens of a floor: a bright panel in the app colour and a faint glow around it. */
@@ -6890,6 +6890,7 @@ export class FloorplanViewer {
       }
       this.place(pin, `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
     }
+    this.updateInfrastructureNativeLabels(w,h);
   }
 
   /** "Auto": a device that turns the view at under 20 frames a second gets the tablet level, and keeps it (#952). */

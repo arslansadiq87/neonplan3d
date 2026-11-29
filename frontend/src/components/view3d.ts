@@ -49,7 +49,8 @@ import { neonSignPicture, signLight, signLines } from "../neon-sign.ts";
 import { applianceIdle, applianceOf, type ApplianceKind, binColors, calendarItems, type DayEvent, fetchDayEvents, binDue, binNext, binOut, binOutToggleable, binTagsShown, doorsOf, fetchPickups, FinishedMemory, fridgeOpenTooLong, groupTags, hassCountry, isFinishedState, mailboxPost, nextFridgeCheck, plantThirsty, remainingMinutes, remainingText, servicesDue, setHouseholdCountry, wasteCalendars, isPackPlant, type HouseholdItem, type HouseholdTag, type Pickup } from "../household.ts";
 import { deviceSensors, energySummary, pvWithStrings, stringsPower, fetchSolarRows, fetchTodayChange, fieldLevels, fieldPowers, findConsumers, flowColor, flowSegments, gridPoint, powerSensorFor, readPower, solarCurvePath, solarDayFromStats, type Consumer, type EnergySummary, type StatRow } from "../energy.ts";
 import { fieldFace, fieldSize, roofFaces, roofWindowRoom } from "../solar.ts";
-import { furnitureCameraPose, readInfrastructure } from "../infrastructure.ts";
+import { furnitureCameraPose, infrastructureRouteSegments, readInfrastructure } from "../infrastructure.ts";
+import { loadInfrastructureManager } from "../load-infrastructure.ts";
 import { type CustomButton, type EntityRef, DEFAULT_HOLOGRAM, lockAlong, type PoolPipe, type RoofWindow, type SolarField, uid } from "../model.ts";
 
 /** A hologram card: the house's balance on the main plant, one plant (a balcony plant) on its own, or a device. */
@@ -1155,10 +1156,18 @@ export class Fp3dView3d extends LitElement {
         this.shownStartView = JSON.stringify(this.startViewOf());
         this.viewer.setStartView(this.startViewOf());
         this.viewer.setBuilding(this.shownBuilding()!);
-        // The persisted option can arrive while load3d() is pending, when updated() has no viewer.
-        // Restore it after the viewer and its first floor geometry are ready.
+        // Restore persisted options after the viewer and its first floor geometry are ready.
+        const infrastructure = readInfrastructure(this.building);
+        if (infrastructure.devices.length) await loadInfrastructureManager();
+        if (!this.isConnected || !this.viewer) return;
+        this.updateInfrastructureOverlay();
         await this.viewer.setUndergroundInspection(this.undergroundTanksVisible);
         if (!this.isConnected || !this.viewer) return;
+        this.viewer.setCameraCoverageVisible(this.cameraCoverageVisible);
+        this.viewer.setInfrastructureLabels(this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible);
+        this.viewer.setInfrastructureDeviceLabels(this.infrastructureLabelData(infrastructure));
+        this.viewer.setInfrastructureEquipmentVisibility(this.cctvEquipmentVisible,this.networkEquipmentVisible);
+        this.setInfrastructureOverlayVisibility(this.wifiCoverageVisible,this.infrastructureConnectionsVisible);
         this.maybeFlyIn();
       }
       this.scheduleThumbs();
@@ -1246,11 +1255,14 @@ export class Fp3dView3d extends LitElement {
       this.maybeFlyIn();
     } else if (((changed.has("plain") && changed.get("plain") !== undefined) || (changed.has("rooms") && changed.get("rooms") !== undefined) || (changed.has("surroundings") && changed.get("surroundings") !== undefined)) && this.building) {
       v.setBuilding(this.shownBuilding()!);
+      if(changed.has("building"))this.updateInfrastructureOverlay();
       if (changed.has("rooms")) {
         this.syncDevices(true);
         v.resetView();
       }
     }
+    // Infrastructure metadata and furniture coordinates can change without changing the plan identity.
+    if (changed.has("building") && this.building) this.updateInfrastructureOverlay();
     // a piece's condition came true or false: the furniture is drawn again (only then, not on every state change)
     else if (changed.has("hass") && this.building && showIfSignature(this.hass, this.building) !== this.shownSig) {
       v.setBuilding(this.shownBuilding()!);
@@ -1281,7 +1293,7 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("cameraCoverageVisible")) v.setCameraCoverageVisible(this.cameraCoverageVisible);
     if (changed.has("infrastructureLabelsVisible") || changed.has("infrastructureIpLabelsVisible")) v.setInfrastructureLabels(this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible);
     if(changed.has("infrastructureRoutes")||changed.has("infrastructureWifi")||changed.has("infrastructureConnectionsVisible")||changed.has("wifiCoverageVisible"))this.setInfrastructureOverlayVisibility(this.wifiCoverageVisible,this.infrastructureConnectionsVisible);
-    if (changed.has("building")) { const p=readInfrastructure(this.building); v.setInfrastructureDeviceLabels(new Set(p.devices.map(d=>d.furnitureId)),new Map(p.devices.map(d=>[d.furnitureId,d.interfaces?.flatMap(i=>i.addresses??[]).map(a=>a.address).filter(Boolean).join(", ")??""]))); }
+    if (changed.has("building")) v.setInfrastructureDeviceLabels(this.infrastructureLabelData(readInfrastructure(this.building)));
     if(changed.has("building")||changed.has("cctvEquipmentVisible")||changed.has("networkEquipmentVisible"))v.setInfrastructureEquipmentVisibility(this.cctvEquipmentVisible,this.networkEquipmentVisible);
     if (changed.has("roomId") && (this.roomId || changed.get("roomId"))) v.selectRoom(this.roomId);
     if (changed.has("wallMode")) v.setWallMode(this.wallMode);
@@ -1324,6 +1336,9 @@ export class Fp3dView3d extends LitElement {
     if (changed.has("building")) this.findIndex = null;
   }
 
+  private updateInfrastructureOverlay():void{if(!this.building)return;const p=readInfrastructure(this.building);this.infrastructureRoutes=infrastructureRouteSegments(this.building,p);this.infrastructureWifi=p.devices.flatMap(d=>{const f=this.building!.floors.find(x=>x.id===d.floorId),item=f?.furniture.find(x=>x.id===d.furnitureId);return(d.category==="router"||d.category==="access_point")&&d.wifiCoverage&&f&&item?[{x:item.x,z:item.z,y:f.elevation+(item.mount_y??0)+.025,radius:d.wifiCoverage.radius,color:d.wifiCoverage.color,opacity:d.wifiCoverage.opacity}]:[];});this.setInfrastructureOverlayVisibility(this.wifiCoverageVisible,this.infrastructureConnectionsVisible);if(p.devices.length&&!(globalThis as any).__tpDrawInfrastructureOverlay)void loadInfrastructureManager().then(()=>this.updateInfrastructureOverlay());}
+  private infrastructureLabelData(plan:ReturnType<typeof readInfrastructure>){return plan.devices.filter(d=>d.enabled!==false).map(d=>{const floor=this.building?.floors.find(f=>f.id===d.floorId),item=floor?.furniture.find(f=>f.id===d.furnitureId);return{floorId:d.floorId,furnitureId:d.furnitureId,name:d.name??item?.name??d.category.replaceAll("_"," "),ip:d.interfaces?.flatMap(i=>i.addresses??[]).map(a=>a.address).filter(Boolean).join(", ")??"",category:d.category};});}
+
   /** Enable the visual inspection mode and focus one placed tank. */
   async focusUndergroundTank(floorId: string, tank: Furniture): Promise<void> {
     if (!this.viewer) return;
@@ -1350,7 +1365,10 @@ export class Fp3dView3d extends LitElement {
     // pieces hidden by their condition have no light or pin either
     const b = this.conditioned();
     if (!v || !b || !this.hass) return;
+    const overlayPlan = readInfrastructure(b);
+    if ((overlayPlan.connections.length > 0 && !this.infrastructureRoutes?.length) || (overlayPlan.devices.some((d) => (d.category === "router" || d.category === "access_point") && d.wifiCoverage) && !this.infrastructureWifi?.length)) this.updateInfrastructureOverlay();
     v.setCameraCoverageVisible(this.cameraCoverageVisible);
+    this.setInfrastructureOverlayVisibility(this.wifiCoverageVisible,this.infrastructureConnectionsVisible);
     v.setInfrastructureLabels(this.infrastructureLabelsVisible,this.infrastructureIpLabelsVisible);
     const hass = this.hass;
     if (force || !this.openingLinks || this.linkedRegistry !== hass.entities) {
@@ -1428,9 +1446,7 @@ export class Fp3dView3d extends LitElement {
     ];
     const consumers = findConsumers(hass, b);
     const infra = readInfrastructure(b);
-    const infraFurniture=new Set(infra.devices.map(d=>d.furnitureId));
-    const infraIps=new Map(infra.devices.map(d=>[d.furnitureId,d.interfaces?.flatMap(i=>i.addresses??[]).map(a=>a.address).filter(Boolean).join(", ")??""]));
-    v.setInfrastructureDeviceLabels(infraFurniture,infraIps);
+    v.setInfrastructureDeviceLabels(this.infrastructureLabelData(infra));
     const boundCameraIds = new Set(infra.devices.filter((d) => d.enabled !== false && d.bindings?.camera?.startsWith("camera.")).map((d) => d.bindings!.camera!));
     const deviceMarkers = buildMarkers(hass, b).filter(marker => !boundCameraIds.has(marker.id)).map((marker) => {
       const match = infra.devices.find((d) => d.enabled !== false && d.bindings?.camera === marker.id && d.category.startsWith("camera_"));
@@ -1441,6 +1457,7 @@ export class Fp3dView3d extends LitElement {
       const pose = furnitureCameraPose({ x: furniture.x, z: furniture.z, rotation: furniture.rotation, floorElevation: floor.elevation, mountY: furniture.mount_y ?? 0, depth: furniture.d, itemHeight: furniture.h, furnitureType: furniture.type }, match.camera);
       return { ...marker, floorId: floor.id, x: pose.x, z: pose.z, y: pose.y, rotation: pose.rotation, fov: pose.fov, vFov: pose.vFov, reach: pose.reach, tilt: pose.tilt, furnitureId: furniture.id, pack: furniture.type, size: [furniture.w, furniture.d, furniture.h] as [number, number, number], base: furniture.mount_y ?? 0, ownLook: true, cameraEntity: marker.id, cameraCoverage: true, coverageColor: match.camera?.coverageColor ?? "#36c6d2", coverageOpacity: Math.max(0, Math.min(1, match.camera?.coverageOpacity ?? 0.2)), projectGround: match.camera?.projectGround !== false, cone: true };
     });
+    for(const d of infra.devices)if(d.enabled!==false&&d.category.startsWith("camera_")&&!d.bindings?.camera){const floor=b.floors.find(f=>f.id===d.floorId),furniture=floor?.furniture.find(f=>f.id===d.furnitureId);if(!floor||!furniture)continue;const pose=furnitureCameraPose({x:furniture.x,z:furniture.z,rotation:furniture.rotation,floorElevation:floor.elevation,mountY:furniture.mount_y??0,depth:furniture.d,itemHeight:furniture.h,furnitureType:furniture.type},d.camera);deviceMarkers.push({id:d.id,floorId:floor.id,roomId:null,x:pose.x,z:pose.z,y:pose.y,icon:"",name:"",text:"",active:false,unavailable:false,glow:null,model:"camera_wall",furnitureId:furniture.id,ownLook:true,pin:false,cameraCoverage:true,fov:pose.fov,vFov:pose.vFov,reach:pose.reach,tilt:pose.tilt,rotation:pose.rotation,coverageColor:d.camera?.coverageColor??"#36c6d2",coverageOpacity:Math.max(0,Math.min(1,d.camera?.coverageOpacity??.2)),projectGround:d.camera?.projectGround!==false});}
     const furniture = this.furnitureMarkers(hass, b, new Set(deviceMarkers.map((m) => m.id)), new Set(consumers.map((c) => c.powerEntity)));
     consumers.push(...furniture.consumers);
     this.lastConsumers = consumers;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraCoverageFootprint, duplicateAddressWarnings, duplicateInfrastructureFurniture, estimateInfrastructureCableLength, infrastructureRouteSegments, furnitureCameraPose, infrastructureCategory, readInfrastructure, removeInfrastructureFurniture, setInfrastructureChannel, validAddress, validMac, validSubnet, validateInfrastructure, infrastructureSummary, type InfrastructurePlan } from "./infrastructure.ts";
+import { cameraCoverageFootprint, duplicateAddressWarnings, duplicateInfrastructureFurniture, estimateInfrastructureCableLength, infrastructureInventoryDefaults, infrastructureRouteSegments, furnitureCameraPose, infrastructureCategory, readInfrastructure, removeInfrastructureFurniture, setInfrastructureChannel, validAddress, validMac, validSubnet, validateInfrastructure, infrastructureSummary, type InfrastructurePlan } from "./infrastructure.ts";
 import { emptyBuilding } from "./model.ts";
 import { exportFile, parseExport } from "./transfer.ts";
 
@@ -20,6 +20,21 @@ test("recognizes CCTV equipment IDs stored in signed furniture pack types", () =
   assert.equal(infrastructureCategory("pack:studio.techpanda.cctv_network:analog_bullet_camera"), "camera_analog");
   assert.equal(infrastructureCategory("pack:studio.techpanda.cctv_network:router"), "router");
   assert.equal(infrastructureCategory("pack:unrelated.pack:sofa"), null);
+});
+
+test("inventory reconciliation adds neutral metadata once and preserves configured devices", () => {
+  const building = { floors: [
+    { id: "ground", furniture: [{ id: "analog-1", type: "pack:studio.techpanda.cctv_network:analog_bullet_camera" }, { id: "xvr-1", type: "pack:studio.techpanda.cctv_network:xvr" }] },
+    { id: "upstairs", furniture: [{ id: "router-1", type: "pack:studio.techpanda.cctv_network:router" }] },
+  ] };
+  const configured = { id: "stable-cam", furnitureId: "analog-1", floorId: "ground", category: "camera_analog" as const, enabled: true, name: "Front", bindings: { camera: "camera.front" }, camera: { recorderId: "xvr-existing", channel: 4 }, interfaces: [{ id: "custom", name: "Existing", kind: "coax" as const }] };
+  const plan: InfrastructurePlan = { version: 1, devices: [configured], connections: [] };
+  const added = infrastructureInventoryDefaults(building, plan);
+  assert.deepEqual(added.map(x => [x.furnitureId, x.floorId, x.category]), [["xvr-1", "ground", "recorder"], ["router-1", "upstairs", "router"]]);
+  assert.deepEqual(added[0], { id: "infra-xvr-1", furnitureId: "xvr-1", floorId: "ground", category: "recorder", enabled: true, interfaces: [], bindings: {} });
+  assert.equal(infrastructureInventoryDefaults(building, { ...plan, devices: [...plan.devices, ...added] }).length, 0);
+  assert.deepEqual(configured.bindings, { camera: "camera.front" });
+  assert.equal(configured.camera.channel, 4);
 });
 
 test("duplicate IP warnings are scoped to logical networks", () => {
@@ -81,7 +96,7 @@ test("recorder channel assignments reject duplicate and invalid channels", () =>
 
 test("infrastructure metadata survives private plan export and import", () => {
   const b = emptyBuilding();
-  const plan: InfrastructurePlan = { version: 1, devices: [{ id: "cam", furnitureId: "f_cam", floorId: "g", category: "camera_ip", enabled: true, name: "Front door", camera: { hFov: 100, maxRange: 9 }, bindings: { camera: "camera.front" } }], connections: [] };
+  const plan: InfrastructurePlan = { version: 1, devices: [{ id: "cam", furnitureId: "f_cam", floorId: "g", category: "camera_ip", enabled: true, name: "Front door", camera: { hFov: 100, maxRange: 9 }, bindings: { camera: "camera.front" } },{id:"router",furnitureId:"f_router",floorId:"g",category:"router",enabled:true}], connections: [{id:"saved-link",from:"router",to:"cam",kind:"ethernet",logical:false,route:[{floorId:"g",x:2,z:3,y:1.2}]}] };
   b.mods = { "techpanda.infrastructure": plan as unknown as Record<string, unknown> };
   const restored = parseExport(JSON.stringify(exportFile(b, false)));
   assert.deepEqual(readInfrastructure(restored), plan);
@@ -106,6 +121,19 @@ test("cross-floor cable length uses real elevations and waypoints, not apart off
   assert.equal(estimateInfrastructureCableLength(building,p,c),6.49);
   const segments=infrastructureRouteSegments(building,p);
   assert.equal(segments.length,3);assert.equal(segments[1].a.floorId,"g");assert.equal(segments[1].b.floorId,"u");
+});
+
+test("same-floor cable route and length follow moved endpoints and edited waypoints",()=>{
+  const building={floors:[{id:"g",elevation:0,furniture:[{id:"a",x:0,z:0,h:.2},{id:"b",x:8,z:0,h:.2}]}]};
+  const connection={id:"ab",from:"a",to:"b",kind:"ethernet" as const,logical:false,route:[{floorId:"g",x:4,z:0,y:.5}]};
+  const plan:InfrastructurePlan={version:1,devices:[{id:"a",furnitureId:"a",floorId:"g",category:"router",enabled:true},{id:"b",furnitureId:"b",floorId:"g",category:"camera_ip",enabled:true}],connections:[connection]};
+  const initial=infrastructureRouteSegments(building,plan),length=estimateInfrastructureCableLength(building,plan,connection);
+  building.floors[0].furniture[0].x=2;
+  const moved=infrastructureRouteSegments(building,plan);
+  assert.equal(moved[0].a.x,2);assert.notEqual(estimateInfrastructureCableLength(building,plan,connection),length);
+  connection.route[0].z=3;
+  const rerouted=infrastructureRouteSegments(building,plan);
+  assert.equal(rerouted[0].b.z,3);assert.notDeepEqual(rerouted,initial);
 });
 
 test("infrastructure validation checks switch ports, PoE budget and recorder channel capacity",()=>{

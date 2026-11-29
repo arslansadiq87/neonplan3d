@@ -104,8 +104,6 @@ export class Floorplan3dPanel extends LitElement {
     _networkEquipment: { state: true },
     _deviceLabels: { state: true },
     _ipLabels: { state: true },
-    _infraRoutes: { state: true },
-    _infraWifi: { state: true },
     _plain: { state: true },
     _roomBar: { state: true },
     _quality: { state: true },
@@ -198,8 +196,6 @@ export class Floorplan3dPanel extends LitElement {
   private declare _networkEquipment: boolean;
   private declare _deviceLabels: boolean;
   private declare _ipLabels: boolean;
-  private declare _infraRoutes: unknown[];
-  private declare _infraWifi: unknown[];
   /** The plain floor plan without furniture, remembered on this device. */
   private declare _plain: boolean;
   /** The room bar at the bottom: off, the rooms, or the favourites and the rooms – remembered on this device. */
@@ -305,7 +301,6 @@ export class Floorplan3dPanel extends LitElement {
     this._networkEquipment = prefs.get("infra_network_equipment") !== "0";
     this._deviceLabels = prefs.get("infra_labels") === "1";
     this._ipLabels = prefs.get("infra_ip_labels") === "1";
-    this._infraRoutes=[];this._infraWifi=[];
     this._plain = prefs.get("plain") === "1";
     const bar = prefs.get("roombar");
     this._roomBar = bar === "rooms" || bar === "all" ? bar : "off";
@@ -1338,7 +1333,6 @@ export class Floorplan3dPanel extends LitElement {
       @infrastructure-history=${(e: CustomEvent<"undo"|"redo">) => this.renderRoot.querySelector("fp3d-editor")?.dispatchEvent(new CustomEvent("infrastructure-history", {detail:e.detail}))}
       @close-manager=${() => this.setMode("editor")}
       @locate-equipment=${(e: CustomEvent<{floorId:string;furnitureId:string}>) => { this._mode="editor"; this.requestUpdate(); setTimeout(()=>{ const ed=this.renderRoot.querySelector("fp3d-editor") as HTMLElement & {_floorId?:string;_furnitureId?:string;_roomId?:string;requestUpdate?:()=>void}; if(ed){ed._floorId=e.detail.floorId;ed._furnitureId=e.detail.furnitureId;ed._roomId=undefined;ed.requestUpdate?.();} },0); }}
-      @infrastructure-overlay=${(e:CustomEvent<{routes:unknown[];wifi:unknown[]}>)=>{this._infraRoutes=e.detail.routes;this._infraWifi=e.detail.wifi;}}
     ></techpanda-infrastructure-manager></div>`;
   }
 
@@ -1523,8 +1517,6 @@ export class Floorplan3dPanel extends LitElement {
           .networkEquipmentVisible=${this._networkEquipment}
           .infrastructureLabelsVisible=${this._deviceLabels}
           .infrastructureIpLabelsVisible=${this._ipLabels}
-          .infrastructureRoutes=${this._infraRoutes}
-          .infrastructureWifi=${this._infraWifi}
           .wifiCoverageVisible=${this._wifiCoverage}
           .infrastructureConnectionsVisible=${this._networkConnections}
           .plain=${this._plain}

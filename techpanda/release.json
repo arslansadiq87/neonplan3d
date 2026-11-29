@@ -1,58 +1,60 @@
 {
-  "upstream": "Mastershort/neonplan3d",
-  "upstream_tag": "v4.0.2",
-  "upstream_version": "4.0.2",
-  "downstream_owner": "arslansadiq87",
-  "downstream_repository": "neonplan3d",
-  "downstream_branch": "techpanda-custom",
-  "previous_downstream_version": "4.0.2.4b10",
-  "downstream_version": "4.0.2.4b11",
-  "release_tag": "v4.0.2.4b11",
-  "release_status": "published_testing_prerelease",
-  "assets_sha256": {
-    "neonplan3d.zip": "33d1a93f17e56223ab9c9cb0f0756184581fd13673282c14e0309b1f561460a0",
-    "techpanda-air-devices-v2.fp3dpack": "2d2eabc5fcb0edbc3b64d47f57f6d9830ad8dd297633a25f2b16a85efccdf324",
-    "techpanda-smart-rgb-lighting-v2.fp3dpack": "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
-    "techpanda-water-tanks-v4.fp3dpack": "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
-    "techpanda-smart-rgb-ha-examples.zip": "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd",
-    "SHA256SUMS-v4.0.2.4b11.txt": "40d7cbab3ef017b9eebd73a539b7338e419d0cdf3574f514faaf80fead8aadbb"
-  },
-  "runtime_overlay_paths": [
-    "packs.py",
-    "manifest.json",
-    "frontend/neonplan3d.js",
-    "frontend/neonplan3d-3d.js",
-    "frontend/neonplan3d-editor.js",
-    "frontend/neonplan3d-infrastructure.js",
-    "frontend/neonplan3d-card-editor.js",
-    "frontend/neonplan3d-smart-rgb.js",
-    "frontend/neonplan3d-timetravel.js",
-    "frontend/chunks/chunk-ZLS4GFIZ.js",
-    "frontend/chunks/underground-inspection-NEBRJLE7.js",
-    "frontend/chunks/chunk-AXHOQEID.js",
-    "frontend/chunks/underground-inspection-TZR76RO6.js",
-    "frontend/neonplan3d-air-purifier.js"
-  ],
-  "stable_rollback_version": "4.0.2.3",
-  "pending_runtime_overlay_paths": [],
-  "release_notes": "techpanda/release-notes-v4.0.2.4b11.md",
-  "checksums_file": "techpanda/dist/SHA256SUMS-v4.0.2.4b11.txt",
-  "release_assets": [
-    "neonplan3d.zip",
-    "techpanda-air-devices-v2.fp3dpack",
-    "techpanda-smart-rgb-lighting-v2.fp3dpack",
-    "techpanda-water-tanks-v4.fp3dpack",
-    "techpanda-smart-rgb-ha-examples.zip",
-    "SHA256SUMS-v4.0.2.4b11.txt"
-  ],
-  "frontend_bundle_sizes_kb": {
-    "neonplan3d.js": 805.2,
-    "neonplan3d-3d.js": 939.9,
-    "neonplan3d-editor.js": 1154.7,
-    "neonplan3d-infrastructure.js": 46.7,
-    "neonplan3d-smart-rgb.js": 52.3,
-    "neonplan3d-air-purifier.js": 26.6
-  },
-  "published_commit": "14ebe10b78d1ef0abdbc7fc445c85c6eb538fdf0",
-  "github_actions_run": "46200974970"
+    "upstream":  "Mastershort/neonplan3d",
+    "upstream_tag":  "v4.0.2",
+    "upstream_version":  "4.0.2",
+    "downstream_owner":  "arslansadiq87",
+    "downstream_repository":  "neonplan3d",
+    "downstream_branch":  "techpanda-custom",
+    "previous_downstream_version":  "4.0.2.4b11",
+    "downstream_version":  "4.0.2.4b12",
+    "release_tag":  "v4.0.2.4b12",
+    "release_status":  "prepared_testing_prerelease",
+    "assets_sha256":  {
+                          "SHA256SUMS-v4.0.2.4b12.txt":  "c6b94b2b4769f7ee29f56aa98328dd7d49ab90e77b5ba8710df3c302ee69c6c9",
+                          "neonplan3d.zip":  "3cddb3173f3ff8f3c40edda35ad48330b0b528a50eae01e3c4cf1da56303181f",
+                          "techpanda-smart-rgb-lighting-v2.fp3dpack":  "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
+                          "techpanda-cctv-network.fp3dpack":  "7f9c79b0996073631568bc6a523b3cac1ba2368a98f319e44e02c3f5ea1d5ee6",
+                          "techpanda-water-tanks-v4.fp3dpack":  "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
+                          "techpanda-air-devices-v2.fp3dpack":  "2d2eabc5fcb0edbc3b64d47f57f6d9830ad8dd297633a25f2b16a85efccdf324",
+                          "techpanda-smart-rgb-ha-examples.zip":  "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd"
+                      },
+    "runtime_overlay_paths":  [
+                                  "packs.py",
+                                  "manifest.json",
+                                  "frontend/neonplan3d.js",
+                                  "frontend/neonplan3d-3d.js",
+                                  "frontend/neonplan3d-editor.js",
+                                  "frontend/neonplan3d-infrastructure.js",
+                                  "frontend/neonplan3d-card-editor.js",
+                                  "frontend/neonplan3d-smart-rgb.js",
+                                  "frontend/neonplan3d-timetravel.js",
+                                  "frontend/chunks/chunk-ZLS4GFIZ.js",
+                                  "frontend/chunks/underground-inspection-NEBRJLE7.js",
+                                  "frontend/chunks/chunk-AXHOQEID.js",
+                                  "frontend/chunks/underground-inspection-TZR76RO6.js",
+                                  "frontend/neonplan3d-air-purifier.js"
+                              ],
+    "stable_rollback_version":  "4.0.2.3",
+    "pending_runtime_overlay_paths":  [
+
+                                      ],
+    "release_notes":  "techpanda/release-notes-v4.0.2.4b12.md",
+    "checksums_file":  "techpanda/dist/SHA256SUMS-v4.0.2.4b12.txt",
+    "release_assets":  [
+                           "neonplan3d.zip",
+                           "techpanda-cctv-network.fp3dpack",
+                           "techpanda-air-devices-v2.fp3dpack",
+                           "techpanda-smart-rgb-lighting-v2.fp3dpack",
+                           "techpanda-water-tanks-v4.fp3dpack",
+                           "techpanda-smart-rgb-ha-examples.zip",
+                           "SHA256SUMS-v4.0.2.4b12.txt"
+                       ],
+    "frontend_bundle_sizes_kb":  {
+                                     "neonplan3d-smart-rgb.js":  52.3,
+                                     "neonplan3d-infrastructure.js":  54.6,
+                                     "neonplan3d-3d.js":  939.8,
+                                     "neonplan3d-editor.js":  1154.7,
+                                     "neonplan3d-air-purifier.js":  26.6,
+                                     "neonplan3d.js":  808.1
+                                 }
 }
