@@ -8,7 +8,7 @@
     "previous_downstream_version":  "4.0.2.4b13",
     "downstream_version":  "4.0.2.4b14",
     "release_tag":  "v4.0.2.4b14",
-    "release_status":  "prepared_testing_prerelease",
+    "release_status":  "published_testing_prerelease",
     "assets_sha256":  {
                           "SHA256SUMS-v4.0.2.4b14.txt":  "ca96430689dd422fb4b9ff6ab8ae50b8ca67756d7fba669f64d76f904f57a2d8",
                           "neonplan3d.zip":  "379ecef875de68cbcaabb973ab4ea543a6dc6ede65bfcaff2ebf7c9e0d00f696",
