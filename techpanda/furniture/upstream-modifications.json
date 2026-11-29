@@ -932,6 +932,54 @@
 
                                                                          ],
                                              "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/air-purifier-config.ts",
+                                             "change":  "Resolve the purifier's shared binds map consistently for the viewer and manager. Prefer valid fresh direct entities, fall back to the explicitly linked status payload when optional readings are missing/unavailable or materially stale, and keep bound power authoritative. Validate actual booleans, numeric strings, availability and warm-up state.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/viewer3d.ts",
+                                             "change":  "Call the optional lazy purifier resolver for status-payload RPM animation and PM2.5 display updates without importing purifier runtime into the 3D bundle. Keep the display depth-tested and reuse its existing texture.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/air-purifier-entry.ts",
+                                             "change":  "Register the single shared purifier runtime resolver from the existing lazy Air Purifier bundle, then refresh the already-built viewer after lazy initialization.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/air-purifier-manager.ts",
+                                             "change":  "Show per-instance bindings, entity availability, resolved values, data sources, stale-source information and inactive-state reasons; keep power actions limited to the selected bound switch and show command pending/failure feedback.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/panel.ts",
+                                             "change":  "Refresh the existing 3D viewer once after the lazy Air Purifier module registers, so already-built purifier instances receive the runtime resolver and current Home Assistant states.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
+                                         },
+                                         {
+                                             "path":  "frontend/src/components/view3d.ts",
+                                             "change":  "Refresh live states together with furniture after lazy renderer registration; ordinary sensor updates continue through the existing live-state path without rebuilding the scene.",
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json",
+                                             "official_keys_preserved":  [
+
+                                                                         ]
                                          }
                                      ],
     "custom_source_outside_runtime":  "techpanda/furniture/",

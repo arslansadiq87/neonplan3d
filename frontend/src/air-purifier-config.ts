@@ -43,28 +43,7 @@ export function airPurifierWatched(building: Building | null | undefined): strin
 
 /** A positive RPM reading is required; explicit power-off or unavailable status always wins over stale RPM. */
 export function airPurifierFanConfirmed(item: Furniture, states: Record<string, HassEntity>): boolean {
-  const rpmId = item.binds?.rpm;
-  const rpm = rpmId ? states[rpmId] : undefined;
-  if (!rpm || rpm.state === "unknown" || rpm.state === "unavailable" || !Number.isFinite(Number(rpm.state)) || Number(rpm.state) <= 5) return false;
-  const powerId = item.binds?.power;
-  if (powerId) {
-    const power = states[powerId];
-    if (!power || power.state === "unknown" || power.state === "unavailable" || power.state.toLowerCase() !== "on") return false;
-  }
-  for (const key of ["online", "wifi"]) {
-    const id = item.binds?.[key];
-    if (id && (!states[id] || ["unknown", "unavailable", "off", "false", "offline", "disconnected"].includes(states[id].state.toLowerCase()))) return false;
-  }
-  const statusId = item.binds?.status;
-  if (statusId) {
-    const status = states[statusId];
-    if (!status || status.state === "unknown" || status.state === "unavailable" || /^(off|idle|standby|sleep|stopped)$/i.test(status.state)) return false;
-    if (["sensor_online", "wifi_connected"].some(key => status.attributes[key] === false || status.attributes[key] === 0 || ["off", "false", "offline", "disconnected", "unavailable"].includes(String(status.attributes[key]).toLowerCase()))) return false;
-    if (/error|fault|failed|offline|disconnected/i.test(status.state)) return false;
-    const fanOn = text(status.attributes.fan_on);
-    if (fanOn === "Off") return false;
-  }
-  return true;
+  return resolveAirPurifier(item, states).fanTarget > 0;
 }
 
 export function airPurifierStatusUnavailable(item: Furniture, states: Record<string, HassEntity>): boolean {
@@ -74,6 +53,173 @@ export function airPurifierStatusUnavailable(item: Furniture, states: Record<str
 }
 
 export interface AirPurifierPm25 { value: number | null; band: string; color: string }
+export interface AirPurifierResolvedValue {
+  value: unknown;
+  entity: string | null;
+  source: string;
+  stale: boolean;
+  available: boolean;
+}
+export interface AirPurifierRuntime {
+  linked: boolean;
+  power: AirPurifierResolvedValue & { value: boolean | null };
+  online: AirPurifierResolvedValue & { value: boolean | null };
+  wifi: AirPurifierResolvedValue & { value: boolean | null };
+  fanOn: AirPurifierResolvedValue & { value: boolean | null };
+  rpm: AirPurifierResolvedValue & { value: number | null };
+  fanSpeed: AirPurifierResolvedValue & { value: number | null };
+  pm25: AirPurifierResolvedValue & { value: number | null };
+  pmsPowered: AirPurifierResolvedValue & { value: boolean | null };
+  pmsWarm: AirPurifierResolvedValue & { value: boolean | null };
+  mode: AirPurifierResolvedValue;
+  fanTarget: number;
+  fanReason: string;
+  display: { visible: boolean; value: string; color: string; reason: string };
+}
+
+function booleanValue(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 0 ? false : value === 1 ? true : null;
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  if (["on", "true", "yes", "1", "online", "connected", "ready", "valid", "ok", "good"].includes(normalized)) return true;
+  if (["off", "false", "no", "0", "offline", "disconnected", "unavailable", "unknown", "warming up", "warming", "not_ready", "invalid", "error", "bad"].includes(normalized)) return false;
+  return null;
+}
+
+function numericValue(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function freshEntity(entity: HassEntity | undefined): boolean {
+  return !!entity && entity.state !== "unknown" && entity.state !== "unavailable";
+}
+
+function entityIsStalerThanStatus(entity: HassEntity | undefined, status: HassEntity | undefined): boolean {
+  if (!entity?.last_updated || !status?.last_updated) return false;
+  const directTime = Date.parse(entity.last_updated), statusTime = Date.parse(status.last_updated);
+  return Number.isFinite(directTime) && Number.isFinite(statusTime) && statusTime - directTime > 120_000;
+}
+
+/** A linked valid entity wins; an unavailable or >2-minute-older direct reading falls back to the explicitly linked status payload. */
+function resolveValue(item: Furniture, states: Record<string, HassEntity>, slot: AirPurifierSlot | null, attr: string): AirPurifierResolvedValue {
+  const id = slot ? item.binds?.[slot] ?? null : null;
+  const direct = id ? states[id] : undefined;
+  const statusId = item.binds?.status;
+  const status = statusId ? states[statusId] : undefined;
+  const raw = status && freshEntity(status) ? status.attributes[attr] : undefined;
+  const directFresh = freshEntity(direct);
+  const usePayload = raw !== undefined && (!directFresh || entityIsStalerThanStatus(direct, status));
+  if (usePayload) return { value: raw, entity: statusId ?? null, source: `Status payload · ${attr}`, stale: entityIsStalerThanStatus(direct, status), available: true };
+  if (directFresh) return { value: direct!.state, entity: id, source: `Entity · ${id}`, stale: false, available: true };
+  if (raw !== undefined) return { value: raw, entity: statusId ?? null, source: `Status payload · ${attr}`, stale: false, available: true };
+  if (id) return { value: null, entity: id, source: `Unavailable · ${id}`, stale: false, available: false };
+  if (statusId) return { value: null, entity: statusId, source: status ? "Attribute not reported" : "Status entity unavailable", stale: false, available: false };
+  return { value: null, entity: null, source: "Not linked", stale: false, available: false };
+}
+
+function resolvedBoolean(value: AirPurifierResolvedValue): AirPurifierResolvedValue & { value: boolean | null } {
+  const parsed = booleanValue(value.value);
+  return { ...value, value: parsed, available: value.available && parsed !== null };
+}
+
+function resolvedNumber(value: AirPurifierResolvedValue): AirPurifierResolvedValue & { value: number | null } {
+  const parsed = numericValue(value.value);
+  return { ...value, value: parsed, available: value.available && parsed !== null };
+}
+
+function pm25Number(reading: AirPurifierResolvedValue, states: Record<string, HassEntity>): number | null {
+  const value = numericValue(reading.value);
+  if (value === null) return null;
+  const entity = reading.entity ? states[reading.entity] : undefined;
+  const status = itemStatusEntity(reading, states);
+  const unit = String(entity?.attributes.unit_of_measurement ?? status?.attributes.pm25_unit ?? "µg/m³").toLowerCase().replace(/\s/g, "");
+  if (["mg/m³", "mg/m3"].includes(unit)) return value * 1000;
+  if (["µg/m³", "µg/m3", "μg/m³", "μg/m3", "ug/m³", "ug/m3"].includes(unit)) return value;
+  return null;
+}
+
+function itemStatusEntity(reading: AirPurifierResolvedValue, states: Record<string, HassEntity>): HassEntity | undefined {
+  return reading.source.startsWith("Status payload") && reading.entity ? states[reading.entity] : undefined;
+}
+
+/** Resolves every purifier value once for both the Live Parts viewer and the lazy manager/diagnostics. */
+export function resolveAirPurifier(item: Furniture, states: Record<string, HassEntity>): AirPurifierRuntime {
+  const statusId = item.binds?.status;
+  const status = statusId ? states[statusId] : undefined;
+  const powerDirect = item.binds?.power ? states[item.binds.power] : undefined;
+  const powerRaw = item.binds?.power
+    ? (freshEntity(powerDirect)
+      ? { value: powerDirect!.state, entity: item.binds.power, source: `Entity · ${item.binds.power}`, stale: false, available: true }
+      : { value: null, entity: item.binds.power, source: `Unavailable · ${item.binds.power}`, stale: false, available: false })
+    : resolveValue(item, states, null, "switch_on");
+  const power = resolvedBoolean(powerRaw);
+  const online = resolvedBoolean(resolveValue(item, states, "online", "sensor_online"));
+  const wifi = resolvedBoolean(resolveValue(item, states, "wifi", "wifi_connected"));
+  const fanOn = resolvedBoolean(resolveValue(item, states, null, "fan_on"));
+  const rpm = resolvedNumber(resolveValue(item, states, "rpm", "fan_rpm"));
+  const fanSpeed = resolvedNumber(resolveValue(item, states, "fan_speed", "fan_speed_pct"));
+  const pm25Raw = resolveValue(item, states, "pm25", "pm25");
+  const pm25 = { ...pm25Raw, value: pm25Number(pm25Raw, states) };
+  pm25.available = pm25Raw.available && pm25.value !== null;
+  const pmsPowered = resolvedBoolean(resolveValue(item, states, null, "pms_powered"));
+  const pmsWarm = resolvedBoolean(resolveValue(item, states, null, "pms_warm"));
+  const mode = resolveValue(item, states, "mode", "auto_mode");
+  const fallbackMode = booleanValue(mode.value);
+  if (mode.source.startsWith("Status payload") && fallbackMode !== null) mode.value = fallbackMode ? "Auto" : "Manual";
+  const linked = Object.values(item.binds ?? {}).some(Boolean);
+  const sensorOnline = [online, wifi, pmsPowered].every((reading) => reading.value !== false && !reading.source.startsWith("Unavailable") && reading.source !== "Status entity unavailable");
+  const fanKnownOff = fanOn.value === false;
+  const rpmPresent = rpm.available;
+  const fanReportedOn = fanOn.value === true;
+  let fanReason = "Fan operation is not confirmed";
+  let fanTarget = 0;
+  if (!linked) fanReason = "No purifier entities are linked";
+  else if (power.value === false) fanReason = "Purifier power is off";
+  else if (power.value !== true) fanReason = "Purifier power is unconfirmed";
+  else if (online.value === false || wifi.value === false) fanReason = "Sensor or Wi-Fi is offline";
+  else if (fanKnownOff) fanReason = "Status reports fan off";
+  else if (!fanReportedOn) fanReason = "Fan operation is unavailable or not confirmed";
+  else if (rpmPresent && rpm.value !== null) {
+    fanTarget = Math.min(180, rpm.value / 5);
+    fanReason = fanTarget > 0 ? `Running · ${rpm.source}` : "Reported RPM is zero";
+  } else if (fanSpeed.available && fanSpeed.value !== null) {
+    // Map percentage to the same 0–180 target range as RPM/5 and retain the established cap.
+    fanTarget = Math.round(Math.min(180, Math.max(0, fanSpeed.value)) * 180) / 100;
+    fanReason = fanTarget > 0 ? `Running · ${fanSpeed.source} fallback` : "Reported fan speed is zero";
+  } else fanReason = "No valid RPM or fan-speed reading";
+
+  let displayReason = "";
+  let displayVisible = linked && power.value === true;
+  if (!linked) { displayVisible = false; displayReason = "No purifier entities are linked"; }
+  else if (power.value === false) { displayVisible = false; displayReason = "Purifier power is off"; }
+  else if (power.value !== true) { displayVisible = false; displayReason = "Purifier power is unconfirmed"; }
+  else if (!sensorOnline) displayReason = "Sensor, Wi-Fi, or particle sensor is offline";
+  else if (pmsWarm.value === false) displayReason = "Particle sensor is warming up";
+  else if (pmsWarm.value === null && status?.attributes.pms_warm !== undefined) displayReason = "Particle sensor readiness is unavailable";
+  else if (!pm25.available || pm25.value === null) displayReason = "No valid PM2.5 reading";
+  else if (["measurement_valid", "pm25_valid"].some((key) => {
+    const raw = status?.attributes[key];
+    return raw !== undefined && (booleanValue(raw) !== true);
+  })) displayReason = "Firmware marks PM2.5 as invalid";
+  else displayReason = `Reading · ${pm25.source}`;
+  const shownPm25 = displayVisible && !displayReason.startsWith("Sensor,") && !displayReason.startsWith("Particle") && !displayReason.startsWith("No valid") && !displayReason.startsWith("Firmware") ? pm25.value : null;
+  const band = airPurifierPm25Band(shownPm25);
+  return {
+    linked, power, online, wifi, fanOn, rpm, fanSpeed, pm25, pmsPowered, pmsWarm, mode,
+    fanTarget: power.value === true && sensorOnline && fanReportedOn && !fanKnownOff ? fanTarget : 0,
+    fanReason,
+    display: { visible: displayVisible, value: shownPm25 === null ? "--" : shownPm25.toFixed(1), color: band.color, reason: displayReason },
+  };
+}
+
+declare global {
+  interface Window { __tpAirPurifierResolve?: typeof resolveAirPurifier }
+}
+
 /** EPA 24-hour PM2.5 breakpoints are reference concentration bands; instantaneous readings are not official AQI. */
 export function airPurifierPm25Band(value: number | null): { name: string; color: string } {
   if (value === null || !Number.isFinite(value) || value < 0) return { name: "Unavailable", color: "#71808a" };
@@ -88,28 +234,8 @@ export function airPurifierPm25Band(value: number | null): { name: string; color
 
 /** Reads only explicitly linked entities or attributes on the explicitly linked status sensor. */
 export function airPurifierPm25(item: Furniture, states: Record<string, HassEntity>): AirPurifierPm25 {
-  const unavailable = { value: null, band: "Unavailable", color: "#71808a" };
-  const powerId = item.binds?.power;
-  if (!powerId || states[powerId]?.state?.toLowerCase() !== "on") return unavailable;
-  const statusId = item.binds?.status;
-  const status = statusId ? states[statusId] : undefined;
-  if (statusId && (!status || ["unknown", "unavailable"].includes(status.state.toLowerCase()))) return unavailable;
-  const attrs = status?.attributes ?? {};
-  const directId = item.binds?.pm25;
-  const direct = directId ? states[directId] : undefined;
-  if (directId && (!direct || ["unknown", "unavailable"].includes(direct.state.toLowerCase()))) return unavailable;
-  const valueRaw = directId ? direct?.state : attrs.pm25;
-  const raw = typeof valueRaw === "number" ? valueRaw : Number(valueRaw);
-  if (valueRaw === null || valueRaw === undefined || valueRaw === "" || !Number.isFinite(raw) || raw < 0) return unavailable;
-  const unit = String(direct?.attributes.unit_of_measurement ?? attrs.pm25_unit ?? "µg/m³").toLowerCase().replace(/\s/g, "");
-  const value = ["mg/m³", "mg/m3"].includes(unit) ? raw * 1000 : ["µg/m³", "µg/m3", "μg/m³", "μg/m3", "ug/m³", "ug/m3"].includes(unit) ? raw : NaN;
-  if (!Number.isFinite(value)) return unavailable;
-  const knownFalse = (v: unknown) => v === false || v === 0 || ["off", "false", "no", "offline", "disconnected", "not connected", "unavailable", "unknown", "invalid", "not_ready"].includes(String(v).toLowerCase());
-  for (const key of ["online", "wifi"]) {
-    const id = item.binds?.[key];
-    if (id && (!states[id] || knownFalse(states[id].state))) return unavailable;
-  }
-  if (["sensor_online", "wifi_connected", "pms_powered", "measurement_valid", "pm25_valid"].some(key => attrs[key] !== undefined && knownFalse(attrs[key])) || (attrs.pms_warm !== undefined && (knownFalse(attrs.pms_warm) || String(attrs.pms_warm).toLowerCase().startsWith("warm")))) return unavailable;
+  const result = resolveAirPurifier(item, states);
+  const value = result.display.visible && result.display.value !== "--" && result.display.reason.startsWith("Reading") ? result.pm25.value : null;
   const band = airPurifierPm25Band(value);
   return { value, band: band.name, color: band.color };
 }

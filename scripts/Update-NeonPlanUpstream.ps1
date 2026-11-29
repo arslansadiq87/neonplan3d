@@ -24,6 +24,34 @@ try {
     git merge --no-ff --no-edit $ReleaseTag
     if ($LASTEXITCODE) { throw 'Merge failed or has conflicts. Resolve conflicts, then run registry verification, build, and tests.' }
 
+    # Upstream releases can change inherited workflows. Stop here if a merge restores
+    # automatic validation/publishing or removes the downstream's manual release gates.
+    $requiredManualOnly = @(
+        '.github/workflows/techpanda-ci.yml',
+        '.github/workflows/hacs-check.yml',
+        '.github/workflows/shop-check.yml',
+        '.github/workflows/pages.yml'
+    )
+    foreach ($relativePath in $requiredManualOnly) {
+        $workflowPath = Join-Path $root $relativePath
+        if (-not (Test-Path -LiteralPath $workflowPath)) { throw "Upstream merge removed required downstream workflow: $relativePath" }
+        $workflowText = [IO.File]::ReadAllText($workflowPath)
+        if ($workflowText -match '(?m)^\s*(push|pull_request|schedule|release):') {
+            throw "Upstream merge restored an automatic trigger in $relativePath. Review and reapply downstream workflow policy before continuing."
+        }
+    }
+    foreach ($relativePath in @('.github/workflows/ci.yml', '.github/workflows/release.yml')) {
+        if (Test-Path -LiteralPath (Join-Path $root $relativePath)) {
+            throw "Upstream merge restored a disabled inherited workflow: $relativePath. Review and remove or explicitly justify it before continuing."
+        }
+    }
+    $upstreamWatchPath = Join-Path $root '.github/workflows/techpanda-upstream-watch.yml'
+    if (-not (Test-Path -LiteralPath $upstreamWatchPath)) { throw 'Upstream merge removed the weekly TechPanda upstream release watch.' }
+    $upstreamWatch = [IO.File]::ReadAllText($upstreamWatchPath)
+    if ($upstreamWatch -notmatch '(?m)^\s*schedule:' -or $upstreamWatch -notmatch '(?m)^\s*workflow_dispatch:' -or $upstreamWatch -notmatch '23 8 \* \* 1' -or $upstreamWatch -match '(?i)\b(git merge|npm run build|Build-NeonPlan|Deploy-NeonPlan|ha core restart)\b') {
+        throw 'Upstream watch schedule or report-only behavior changed. Review before continuing.'
+    }
+
     $upstreamVersion = $ReleaseTag.Substring(1)
     $downstreamVersion = "$upstreamVersion.1"
     $downstreamTag = "v$downstreamVersion"

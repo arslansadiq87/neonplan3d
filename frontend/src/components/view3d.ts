@@ -6614,7 +6614,10 @@ export class Fp3dView3d extends LitElement {
 
   /** Rebuild furniture after a lazy renderer registers without changing the plan. */
   refreshFurniture(): void {
-    if (this.viewer && this.building) this.viewer.setBuilding(this.shownBuilding()!);
+    if (this.viewer && this.building) {
+      this.viewer.setBuilding(this.shownBuilding()!);
+      if (this.hass) this.viewer.setLiveStates(this.hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null);
+    }
   }
 
   resetView(): void {

@@ -809,7 +809,13 @@ export class Floorplan3dPanel extends LitElement {
     const purifierItems = smartBuilding?.floors.some(floor => floor.furniture.some(item => item.type === "pack:studio.techpanda.air_devices:custom_air_purifier")) ?? false;
     if (purifierItems && !this._airPurifierReady && !this._airPurifierLoading) {
       this._airPurifierLoading = true;
-      void loadAirPurifier().then(() => { this._airPurifierReady = true; this._airPurifierLoading = false; this.requestUpdate(); }).catch((err: unknown) => { this._airPurifierLoading = false; this.data.error = String(err); });
+      void loadAirPurifier().then(() => {
+        this._airPurifierReady = true;
+        this._airPurifierLoading = false;
+        const view = this.view3d() as (HTMLElement & { hass?: HomeAssistant; refreshFurniture?: () => void }) | null;
+        if (view) { view.hass = this.hass; view.refreshFurniture?.(); }
+        this.requestUpdate();
+      }).catch((err: unknown) => { this._airPurifierLoading = false; this.data.error = String(err); });
     }
     const smartItems = smartBuilding?.floors.some(floor => floor.furniture.some(item => item.type.startsWith("pack:studio.techpanda.smart_rgb_lighting:"))) ?? false;
     if (smartItems && !this._smartRgbReady && !this._smartRgbLoading) {

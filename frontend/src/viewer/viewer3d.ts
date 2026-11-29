@@ -22,7 +22,7 @@ import { makeFoldable, type FoldMasks } from "./fold.ts";
 import { CameraProjections, PROJECTION_LAYER, type ProjectionSurface, type ProjectorPose } from "./projection.ts";
 import { pushPackLive } from "./furniture.ts";
 import { bindValue, hasLiveParts, liveGroups, slotEntity, type PartBind } from "../live-parts.ts";
-import { airPurifierFanConfirmed, airPurifierStatusUnavailable, isAirPurifier } from "../air-purifier-config.ts";
+import { isAirPurifier } from "../air-purifier-config.ts";
 import { MIN_SIZE, packGlowCentre, packGlowCentres, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, pushPackLamp, pushPackMotion, pushPackSpin, screenRect, screenPictureSize, pushFridgeDoors, setLightLook, hasFixedColors } from "./furniture.ts";
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { pushGate } from "./outdoor.ts";
@@ -65,24 +65,6 @@ export type { RobotInfo } from "./robot.ts";
 const ROBOT_LED: Record<RobotInfo["mode"], number> = { cleaning: 0x37e0ff, returning: 0xffb547, docked: 0x41c46b, idle: 0x5b7cff, error: 0xff3b4f };
 
 export type { OpeningState } from "./openings.ts";
-
-function purifierDisplayReading(f: Furniture, states: Record<string, HassEntity>): { value: string; color: string } {
-  const empty = { value: "--", color: "#71808a" };
-  const b = f.binds ?? {}, p = b.power ? states[b.power] : undefined;
-  if (p?.state.toLowerCase() !== "on") return empty;
-  const s = b.status ? states[b.status] : undefined, a = s?.attributes ?? {};
-  if (airPurifierStatusUnavailable(f, states)) return empty;
-  const e = b.pm25 ? states[b.pm25] : undefined, raw = b.pm25 ? e?.state : a.pm25;
-  if (b.pm25 && (!e || ["unknown", "unavailable"].includes(e.state.toLowerCase()))) return empty;
-  let n = Number(raw), unit = String(e?.attributes.unit_of_measurement ?? a.pm25_unit ?? "µg/m³").toLowerCase().replace(/\s/g, "");
-  if (!Number.isFinite(n) || n < 0) return empty;
-  if (unit.startsWith("mg/")) n *= 1000;
-  else if (!["µg/m³", "µg/m3", "μg/m³", "μg/m3", "ug/m³", "ug/m3"].includes(unit)) return empty;
-  const bad = (v: unknown) => [false, 0, "false", "off", "offline", "disconnected", "unavailable", "unknown", "invalid", "not_ready"].includes(v as never) || String(v).toLowerCase().startsWith("warm");
-  if ([b.online, b.wifi].some(id => id && (!states[id] || bad(states[id].state))) || [a.sensor_online, a.wifi_connected, a.pms_powered, a.pms_warm, a.measurement_valid, a.pm25_valid].some(v => v !== undefined && bad(v))) return empty;
-  n = Math.floor(n * 10) / 10;
-  return { value: n.toFixed(1), color: n <= 9 ? "#45c878" : n <= 35.4 ? "#e7c84b" : n <= 55.4 ? "#f39a42" : n <= 125.4 ? "#e7514d" : "#a45bd5" };
-}
 
 export type Quality = "auto" | "low" | "high";
 export type WallMode = "auto" | "cut";
@@ -6036,14 +6018,12 @@ export class FloorplanViewer {
             let value = ent ? bindValue(g.bind.kind, states[ent]) : NaN;
             if (isAirPurifier(f.type)) {
               if (g.bind.kind === "spin") {
-                const rpm = ent ? Number(states[ent]?.state) : NaN;
-                value = airPurifierFanConfirmed(f, states) ? Math.min(180, Math.max(0, rpm / 5)) : 0;
+                value = window.__tpAirPurifierResolve?.(f, states).fanTarget ?? 0;
               }
               if (g.bind.kind === "blink" && g.bind.slot === "status") {
-                const powerId = f.binds?.power;
-                const powerState = powerId ? states[powerId]?.state : undefined;
-                if (airPurifierStatusUnavailable(f, states) || (powerId && (!powerState || powerState === "unknown" || powerState === "unavailable"))) value = -1;
-                else if (powerState === "off" && value > 0.5) value = 0;
+                const runtime = window.__tpAirPurifierResolve?.(f, states);
+                if (!runtime || runtime.power.value === null) value = -1;
+                else if (runtime.power.value === false && value > 0.5) value = 0;
               }
             }
             values.set(`${f.id}|${key}`, value);
@@ -6080,11 +6060,10 @@ export class FloorplanViewer {
       display.group.scale.x = f.mirror ? -1 : 1;
       display.mesh.scale.set(f.w * 0.19, f.h * 0.07, 1);
       display.mesh.position.set(0, f.h * 0.795, f.d * 0.458 + 0.001);
-      const powerId = f.binds?.power;
-      const powered = !!powerId && this.purifierStates[powerId]?.state?.toLowerCase() === "on";
-      display.group.visible = powered;
-      if (!powered) continue;
-      const reading = purifierDisplayReading(f, this.purifierStates);
+      const runtime = window.__tpAirPurifierResolve?.(f, this.purifierStates);
+      display.group.visible = !!runtime?.display.visible;
+      if (!display.group.visible) continue;
+      const reading = { value: runtime!.display.value, color: runtime!.display.color };
       const signature = `${reading.value}|${reading.color}`;
       if (signature === display.signature) continue;
       display.signature = signature;

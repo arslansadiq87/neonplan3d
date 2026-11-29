@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AIR_PURIFIER_BINDINGS, AIR_PURIFIER_SLOTS, AIR_PURIFIER_TYPE, airPurifierFanConfirmed, airPurifierPm25, airPurifierPm25Band, airPurifierRows, airPurifierStatus, airPurifierStatusUnavailable, airPurifierWatched, isAirPurifier } from "./air-purifier-config.ts";
+import { AIR_PURIFIER_BINDINGS, AIR_PURIFIER_SLOTS, AIR_PURIFIER_TYPE, airPurifierFanConfirmed, airPurifierPm25, airPurifierPm25Band, airPurifierRows, airPurifierStatus, airPurifierStatusUnavailable, airPurifierWatched, isAirPurifier, resolveAirPurifier } from "./air-purifier-config.ts";
 import { bindValue, liveGroups } from "./live-parts.ts";
 import { emptyBuilding, newFloor, type Furniture } from "./model.ts";
 import { packType, setPacks } from "./packs.ts";
 import type { PackItem } from "./packs.ts";
 import { GeoBuffer, LineBuffer } from "./viewer/geo.ts";
 import { pushFurniture, pushPackLive } from "./viewer/furniture.ts";
-import type { HomeAssistant } from "./types.ts";
+import type { HassEntity, HomeAssistant } from "./types.ts";
 
 const source = JSON.parse(readFileSync(new URL("../../techpanda/furniture/packs/air-devices.source.json", import.meta.url), "utf8"));
 const pack = { ...source, publisher: "TechPanda", licensee: "TechPanda", items: source.items };
@@ -21,7 +21,8 @@ function placed(bindings: Record<string, string> | null = null): Furniture {
 
 test("air purifier pack keeps its placed identity and bindings with a simplified native model", () => {
   assert.equal(source.id, "studio.techpanda.air_devices");
-  assert.equal(source.release, 2);
+  assert.equal(source.release, 3);
+  assert.ok(item.parts.slice(1, 6).every(part => part.color === "body"), "the primary casing follows the native look palette");
   assert.equal(item.id, "custom_air_purifier");
   assert.equal(type, AIR_PURIFIER_TYPE);
   assert.deepEqual(item.size, [0.32, 0.32, 0.7]);
@@ -84,6 +85,54 @@ test("fan animation requires positive RPM and is gated by bound power and availa
   assert.equal(airPurifierFanConfirmed(purifier, states), false);
 });
 
+test("linked status payload resolves unbound RPM and PM with production boolean and numeric-string values", () => {
+  const purifier = placed({ power: "switch.air_purifier_power", status: "sensor.air_purifier_status", wifi: "binary_sensor.air_purifier_wifi_connected", pm25: "sensor.air_purifier_pm25_live" });
+  const states: Record<string, HassEntity> = {
+    "switch.air_purifier_power": { entity_id: "switch.air_purifier_power", state: "on", last_updated: "2026-11-29T14:30:00Z", attributes: {} },
+    "sensor.air_purifier_status": { entity_id: "sensor.air_purifier_status", state: "AP-FW Jun 24 2026 05:17:48", last_updated: "2026-11-29T14:30:00Z", attributes: { switch_on: true, fan_on: true, fan_rpm: 544615, fan_speed_pct: 100, sensor_online: true, wifi_connected: true, pms_powered: true, pms_warm: true, pm25: 427.0 } },
+    "binary_sensor.air_purifier_wifi_connected": { entity_id: "binary_sensor.air_purifier_wifi_connected", state: "on", attributes: {} },
+    "sensor.air_purifier_pm25_live": { entity_id: "sensor.air_purifier_pm25_live", state: "427.0", last_updated: "2026-11-29T14:30:00Z", attributes: { unit_of_measurement: "ug/m3" } },
+  };
+  const resolved = resolveAirPurifier(purifier, states);
+  assert.equal(purifier.binds?.rpm, undefined, "test keeps the production RPM slot unassigned");
+  assert.equal(resolved.fanTarget, 180, "status RPM is capped at the existing visual limit");
+  assert.equal(resolved.rpm.source, "Status payload · fan_rpm");
+  assert.equal(resolved.display.value, "427.0");
+  assert.equal(resolved.display.color, airPurifierPm25Band(427).color);
+  assert.equal(airPurifierPm25(purifier, states).value, 427);
+  assert.deepEqual(airPurifierWatched({ floors: [{ id: "f", name: "F", furniture: [purifier] }] } as never), ["binary_sensor.air_purifier_wifi_connected", "sensor.air_purifier_pm25_live", "sensor.air_purifier_status", "switch.air_purifier_power"]);
+
+  delete states["sensor.air_purifier_status"].attributes.fan_rpm;
+  states["sensor.air_purifier_status"].attributes.fan_speed_pct = 42;
+  assert.equal(resolveAirPurifier(purifier, states).fanTarget, 75.6, "percentage fallback maps into the existing animation range");
+  states["sensor.air_purifier_status"].attributes.fan_rpm = 544615;
+
+  states["sensor.air_purifier_status"].attributes.fan_on = false;
+  assert.equal(resolveAirPurifier(purifier, states).fanTarget, 0, "explicit fan off overrides positive RPM");
+  states["sensor.air_purifier_status"].attributes.fan_on = "unavailable";
+  assert.equal(resolveAirPurifier(purifier, states).fanTarget, 0, "unknown fan operation never animates from RPM alone");
+  states["sensor.air_purifier_status"].attributes.fan_on = true;
+  states["sensor.air_purifier_status"].attributes.pms_warm = false;
+  assert.equal(resolveAirPurifier(purifier, states).display.value, "--", "a warming particle sensor never displays a stale value as live");
+});
+
+test("direct linked readings win unless unavailable or older than linked status; bound power stays authoritative", () => {
+  const purifier = placed({ power: "switch.power", status: "sensor.status", rpm: "sensor.rpm", pm25: "sensor.pm25" });
+  const states: Record<string, HassEntity> = {
+    "switch.power": { entity_id: "switch.power", state: "on", last_updated: "2026-11-29T14:00:00Z", attributes: {} },
+    "sensor.status": { entity_id: "sensor.status", state: "firmware", last_updated: "2026-11-29T14:10:00Z", attributes: { switch_on: false, fan_on: true, fan_rpm: "800", pms_warm: true, pm25: "11" } },
+    "sensor.rpm": { entity_id: "sensor.rpm", state: "unknown", last_updated: "2026-11-29T14:00:00Z", attributes: {} },
+    "sensor.pm25": { entity_id: "sensor.pm25", state: "10", last_updated: "2026-11-29T14:00:00Z", attributes: { unit_of_measurement: "µg/m³" } },
+  };
+  const resolved = resolveAirPurifier(purifier, states);
+  assert.equal(resolved.power.value, true, "status power cannot override a bound live switch");
+  assert.equal(resolved.rpm.value, 800);
+  assert.equal(resolved.rpm.stale, true);
+  assert.equal(resolved.pm25.value, 11, "newer linked status replaces a materially stale direct measurement");
+  states["switch.power"].state = "unavailable";
+  assert.equal(resolveAirPurifier(purifier, states).fanTarget, 0, "an unavailable bound switch is a safety stop");
+});
+
 test("PM2.5 display accepts valid bound measurements, rejects unavailable states, and uses documented reference bands", () => {
   assert.deepEqual([0, 9, 9.1, 35.4, 35.5, 55.5, 125.5, 225.5].map(value => airPurifierPm25Band(value).color), ["#45c878", "#45c878", "#e7c84b", "#e7c84b", "#f39a42", "#e7514d", "#a45bd5", "#a45bd5"]);
   assert.equal(airPurifierPm25Band(9).name, "Good");
@@ -110,7 +159,7 @@ test("PM2.5 display accepts valid bound measurements, rejects unavailable states
   states["sensor.status"].attributes.pm25 = 21;
   assert.equal(airPurifierPm25(placed({ power: "switch.power", status: "sensor.status" }), states).value, 21);
   states["sensor.pm25"].state = "unavailable";
-  assert.equal(airPurifierPm25(purifier, states).value, null);
+  assert.equal(airPurifierPm25(purifier, states).value, 21, "an explicitly linked status payload remains a safe fallback for an unavailable optional sensor");
   states["sensor.pm25"].state = "12.3";
   states["switch.power"].state = "off";
   assert.equal(airPurifierPm25(purifier, states).value, null);

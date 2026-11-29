@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Building, Furniture } from "./model.ts";
 import type { HomeAssistant } from "./types.ts";
-import { AIR_PURIFIER_BINDINGS, airPurifierPm25, airPurifierRows, airPurifierStatus, type AirPurifierSlot } from "./air-purifier-config.ts";
+import { AIR_PURIFIER_BINDINGS, airPurifierPm25, airPurifierRows, airPurifierStatus, resolveAirPurifier, type AirPurifierSlot } from "./air-purifier-config.ts";
 
 type DeviceRow = ReturnType<typeof airPurifierRows>[number];
 
@@ -11,6 +11,8 @@ class TechPandaAirPurifierManager extends LitElement {
   declare building: Building | null;
   declare hass: HomeAssistant | undefined;
   declare selected: string;
+  private powerPending = false;
+  private powerError = "";
 
   static styles = css`
     :host{display:block;height:100%;overflow:auto;color:#e4ebef;background:radial-gradient(ellipse at 12% 0%,#24323b 0,transparent 48%),#11161a;font:14px system-ui,sans-serif;padding:18px;box-sizing:border-box}
@@ -54,17 +56,24 @@ class TechPandaAirPurifierManager extends LitElement {
   }
 
   private display(label: string, value: string) { return html`<div class="value"><span>${label}</span><strong>${value}</strong></div>`; }
+  private resolvedSource(value: { source: string; stale: boolean } | undefined): string {
+    return value ? `${value.source}${value.stale ? " · older than linked status" : ""}` : "Unavailable";
+  }
 
-  private togglePower(): void {
+  private async togglePower(): Promise<void> {
     const id = this.row?.item.binds?.power;
     const state = this.state(id);
-    if (!id || !state || !this.hass || state.state === "unknown" || state.state === "unavailable") return;
-    if (id.startsWith("switch.")) void this.hass.callService("switch", state.state === "on" ? "turn_off" : "turn_on", { entity_id: id });
+    if (!id || !state || !this.hass || !id.startsWith("switch.") || ["unknown", "unavailable"].includes(state.state) || this.powerPending) return;
+    this.powerPending = true; this.powerError = ""; this.requestUpdate();
+    try { await this.hass.callService("switch", state.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); }
+    catch (error) { this.powerError = `Command failed: ${String(error)}`; }
+    finally { this.powerPending = false; this.requestUpdate(); }
   }
 
   protected render() {
     const row = this.row;
     const status = row && this.hass ? airPurifierStatus(row.item, this.hass) : null;
+    const runtime = row && this.hass ? resolveAirPurifier(row.item, this.hass.states) : null;
     const pm25Band = row && this.hass ? airPurifierPm25(row.item, this.hass.states) : null;
     const pm25Linked = !!row && !!(row.item.binds?.pm25 || row.item.binds?.status);
     const pm25Display = !pm25Linked ? "Not linked" : pm25Band?.value === null || pm25Band?.value === undefined ? "--" : `${pm25Band.value.toFixed(1)} µg/m³`;
@@ -89,9 +98,19 @@ class TechPandaAirPurifierManager extends LitElement {
           ${this.display("Sensor warm-up", status?.pmsWarm === "Off" ? "Warming up" : status?.pmsWarm === "On" ? "Ready" : status?.pmsWarm ?? "Not linked")}${this.display("OTA error", status?.otaError ?? "Not linked")}
           ${this.display("Firmware", status?.firmware ?? "Not linked")}${this.display("IP address", status?.ip ?? "Not linked")}
           ${this.display("mDNS host", status?.mdnsHost ?? "Not linked")}</div>
+          <h2 style="margin-top:18px">Live diagnostics</h2><div class="fields">
+            ${this.display("Power source", runtime?.power.source ?? "Unavailable")}${this.display("Resolved power", runtime?.power.value === null ? "Unknown" : runtime?.power.value ? "On" : "Off")}
+            ${this.display("Fan operation", `${runtime?.fanOn.value === true ? "On" : runtime?.fanOn.value === false ? "Off" : "Unknown"} · ${this.resolvedSource(runtime?.fanOn)}`)}
+            ${this.display("Fan RPM", `${runtime?.rpm.value ?? "--"} · ${this.resolvedSource(runtime?.rpm)}`)}
+            ${this.display("PM2.5", `${runtime?.display.value ?? "--"} · ${this.resolvedSource(runtime?.pm25)}`)}
+            ${this.display("Sensor readiness", `${runtime?.pmsWarm.value === true ? "Ready" : runtime?.pmsWarm.value === false ? "Warming" : "Unknown"} · ${this.resolvedSource(runtime?.pmsWarm)}`)}
+            ${this.display("Fan visualization", runtime?.fanReason ?? "Unavailable")}${this.display("Display state", runtime?.display.reason ?? "Unavailable")}
+            ${AIR_PURIFIER_BINDINGS.map(([slot, label]) => { const id = row.item.binds?.[slot]; const entity = this.state(id); return this.display(`${label} binding`, id ? `${id} · ${entity?.state ?? "missing"}` : "Not linked"); })}
+          </div>
           ${warning.length ? html`<div class="warning">${warning.join(" · ")}</div>` : nothing}
           <div class="sub" style="margin-top:10px">PM2.5 bands use EPA 24-hour concentration breakpoints as reference bands; an instantaneous sensor reading is not an official AQI score.</div>
-          <div class="actions"><button ?disabled=${powerUnavailable || !powerId?.startsWith("switch.")} @click=${() => this.togglePower()}>${powerState === "on" ? "Turn purifier off" : "Turn purifier on"}</button><span class="muted">Uses the linked Home Assistant switch.</span></div>
+          <div class="actions"><button ?disabled=${powerUnavailable || !powerId?.startsWith("switch.") || this.powerPending} @click=${() => this.togglePower()}>${this.powerPending ? "Sending…" : powerState === "on" ? "Turn purifier off" : "Turn purifier on"}</button><span class="muted">Uses the linked Home Assistant switch. Displayed state follows Home Assistant confirmation.</span></div>
+          ${this.powerError ? html`<div class="warning">${this.powerError}</div>` : nothing}
         </section>
       </main>`}`;
   }

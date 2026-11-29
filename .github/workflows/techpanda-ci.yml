@@ -2,29 +2,56 @@ name: TechPanda CI
 
 on:
   workflow_dispatch:
-  push:
-    branches: [techpanda-custom]
-  pull_request:
-    branches: [techpanda-custom]
+    inputs:
+      commit:
+        description: Exact commit SHA to verify
+        required: true
+        type: string
+      release_verification:
+        description: Protect this run as release verification
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: techpanda-ci-${{ inputs.release_verification && format('release-{0}', inputs.commit) || 'manual' }}
+  cancel-in-progress: ${{ !inputs.release_verification }}
 
 permissions:
   contents: read
 
 jobs:
-  frontend:
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ inputs.commit }}
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - name: Confirm exact commit
+        working-directory: .
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          actual=$(git rev-parse HEAD)
+          if [ "$actual" != "$EXPECTED_COMMIT" ]; then
+            echo "Expected $EXPECTED_COMMIT, checked out $actual" >&2
+            exit 1
+          fi
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -37,31 +64,21 @@ jobs:
       - name: Test TechPanda tank geometry
         run: node --test techpanda/furniture/water-tank.test.ts
         working-directory: .
-
-  python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - run: pip install -r requirements_test.txt ruff mypy
+        working-directory: .
       - run: ruff check custom_components tests
+        working-directory: .
       - run: ruff format --check custom_components tests
+        working-directory: .
       - run: mypy custom_components/neonplan3d
+        working-directory: .
       - run: pytest -q
+        working-directory: .
       - run: python techpanda/furniture/verify_registry.py --upstream-tag v4.0.2
-
-  hacs-archive:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+        working-directory: .
       - name: Build, extract and hash-check HACS archive on Linux
+        working-directory: .
         run: python tools/package_hacs_release.py custom_components/neonplan3d /tmp/neonplan3d.zip
       - name: Verify the archive structure independently
+        working-directory: .
         run: python tools/package_hacs_release.py --verify-only custom_components/neonplan3d /tmp/neonplan3d.zip
