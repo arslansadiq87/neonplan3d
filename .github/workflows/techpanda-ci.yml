@@ -74,6 +74,9 @@ jobs:
         working-directory: .
       - run: pytest -q
         working-directory: .
+      - name: Fetch upstream baseline tag for signing registry verification
+        run: git fetch --depth=1 https://github.com/Mastershort/neonplan3d.git refs/tags/v4.0.2:refs/tags/v4.0.2
+        working-directory: .
       - run: python techpanda/furniture/verify_registry.py --upstream-tag v4.0.2
         working-directory: .
       - name: Build, extract and hash-check HACS archive on Linux
