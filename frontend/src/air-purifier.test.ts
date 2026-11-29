@@ -4,10 +4,10 @@ import test from "node:test";
 import { AIR_PURIFIER_BINDINGS, AIR_PURIFIER_SLOTS, AIR_PURIFIER_TYPE, airPurifierFanConfirmed, airPurifierPm25, airPurifierPm25Band, airPurifierRows, airPurifierStatus, airPurifierStatusUnavailable, airPurifierWatched, isAirPurifier, resolveAirPurifier } from "./air-purifier-config.ts";
 import { bindValue, liveGroups } from "./live-parts.ts";
 import { emptyBuilding, newFloor, type Furniture } from "./model.ts";
-import { packType, setPacks } from "./packs.ts";
+import { packSpinAxis, packType, setPacks } from "./packs.ts";
 import type { PackItem } from "./packs.ts";
 import { GeoBuffer, LineBuffer } from "./viewer/geo.ts";
-import { pushFurniture, pushPackLive } from "./viewer/furniture.ts";
+import { pushFurniture, pushPackLive, pushPackSpin } from "./viewer/furniture.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
 
 const source = JSON.parse(readFileSync(new URL("../../techpanda/furniture/packs/air-devices.source.json", import.meta.url), "utf8"));
@@ -21,7 +21,7 @@ function placed(bindings: Record<string, string> | null = null): Furniture {
 
 test("air purifier pack keeps its placed identity and bindings with a simplified native model", () => {
   assert.equal(source.id, "studio.techpanda.air_devices");
-  assert.equal(source.release, 3);
+  assert.equal(source.release, 4);
   assert.ok(item.parts.slice(1, 6).every(part => part.color === "body"), "the primary casing follows the native look palette");
   assert.equal(item.id, "custom_air_purifier");
   assert.equal(type, AIR_PURIFIER_TYPE);
@@ -34,6 +34,26 @@ test("air purifier pack keeps its placed identity and bindings with a simplified
   assert.equal(item.parts.filter(part => part.bind?.kind === "glow").length, 0);
   assert.equal(item.parts.filter(part => part.bind?.kind === "blink").length, 1);
   assert.ok(!item.tags?.includes("Xiaomi style"), "the item keeps its identity without claiming to copy a product");
+});
+
+test("wall exhaust fan is a shallow wall-mounted sibling using the native entity-driven spin axis", () => {
+  const fan = source.items.find((candidate: { id: string }) => candidate.id === "wall_exhaust_fan") as PackItem;
+  assert.ok(fan);
+  assert.equal(fan.mount, "wall");
+  assert.equal(fan.wall_y, 1.65);
+  assert.deepEqual(fan.size, [0.36, 0.10, 0.36]);
+  assert.equal(packSpinAxis(fan), "z");
+  assert.ok(fan.parts.length <= 16, "the fan stays a small native geometry model");
+  assert.equal(fan.parts.filter(part => part.spin === "z").length, 3);
+  assert.ok(fan.parts.some(part => part.shape === "cyl" && part.axis === "z"), "the front-facing circular fan section uses the native cylinder primitive");
+  assert.ok(fan.parts.every(part => part.x - part.w / 2 >= -0.5 && part.x + part.w / 2 <= 0.5 && part.z - part.d / 2 >= -0.5 && part.z + part.d / 2 <= 0.5));
+  const fanSpin = pushPackSpin(new GeoBuffer(), fan, ...fan.size);
+  assert.ok(fanSpin);
+  assert.equal(fanSpin.axis, "z");
+  assert.equal(bindValue("spin", { entity_id: "switch.fan", state: "off", attributes: {} } as never), 0);
+  assert.equal(bindValue("spin", { entity_id: "switch.fan", state: "unavailable", attributes: {} } as never), 0);
+  assert.equal(bindValue("spin", { entity_id: "switch.fan", state: "on", attributes: {} } as never), 1);
+  assert.equal(bindValue("spin", { entity_id: "fan.bathroom", state: "on", attributes: { percentage: 55 } } as never), 0.55);
 });
 
 test("entity contract suggests the provided Home Assistant ids without prebinding the furniture", () => {

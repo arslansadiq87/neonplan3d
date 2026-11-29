@@ -10,6 +10,7 @@ The v4.0.2 pack schema supports up to 60 parts per item: `box`, `cyl`, and `loft
 
 - `examples/geometry-playground.source.json` demonstrates the supported primitives, material colors, dimensions, rotation, and a sensor-driven level part. It is tooling verification material, not the rooftop tank.
 - `designs/rooftop-water-tank.json` records the unchanged rectangular tank; `designs/water-systems.json` records pack release 4. The editable source `packs/water-tanks.source.json` contains the original rectangular tank plus the cylindrical tank, RO plant, and underground concrete tank.
+- `packs/air-devices.source.json` is Air Devices pack release 4. It preserves `custom_air_purifier` and adds `wall_exhaust_fan`, a shallow wall-mounted model driven by NeonPlan's existing furniture fan/switch entity link and spin animation.
 - `scripts/NeonPlan.Furniture.psm1` exports `Build-NeonFurniture`, `Test-NeonFurniturePack`, and `Preview-NeonFurniturePack`.
 - The key is kept at `%USERPROFILE%\Documents\TechPanda\NeonPlan3D\keys\techpanda-ed25519.pem` (or `NEONPLAN_SIGNING_KEY`). The private key is not copied to this tree or pack output. Back up the key securely; losing it prevents signing updates to TechPanda packs.
 - Build/sign via the existing `tools/fp3dpack.py` tool. Verification calls the same `verify_pack` implementation used on import. Generated signed files and preview images are placed in ignored `techpanda/furniture/dist/`.
@@ -37,3 +38,24 @@ Preview-NeonFurniturePack -Source ./techpanda/furniture/packs/water-tanks.source
 ```
 
 The preview command renders under `dist/previews/`, including underground tank water levels, negative mounting, rotation and resize. These are native furniture previews, not full viewer or cutaway evidence. Import the signed pack through NeonPlan's furniture pack UI only after the TechPanda public key is in the integration's trusted registry. Do not copy the private key to the pack or server.
+
+## Wall exhaust fan
+
+Air Devices pack release 4 adds **Wall Exhaust Fan** (`wall_exhaust_fan`) at 0.36 × 0.10 × 0.36 m, mounted at 1.65 m. Its slim square housing, circular front, three blades and fixed grill use only native pack primitives. Link a `fan.*` or `switch.*` entity through NeonPlan's normal furniture entity binding: the existing viewer spins the blades while active and leaves them still while off, unavailable, or unbound. Fan entities can supply their reported speed. No runtime code, manager UI, Home Assistant configuration, or control service was added.
+
+Build, verify and preview this signed furniture-only update with the existing TechPanda key:
+
+```powershell
+Import-Module ./scripts/NeonPlan.Furniture.psm1
+Build-NeonFurniture -Source ./techpanda/furniture/packs/air-devices.source.json -Output ./techpanda/furniture/dist/techpanda-air-devices-v4.fp3dpack
+Test-NeonFurniturePack -Pack ./techpanda/furniture/dist/techpanda-air-devices-v4.fp3dpack
+Preview-NeonFurniturePack -Source ./techpanda/furniture/packs/air-devices.source.json
+```
+
+The native preview set includes front, isometric, side, rotated, room-context, unbound, off, and on-pose views under `dist/previews/`. Production-bundle acceptance against the signed release-4 pack uses the existing browser harness:
+
+```powershell
+node ./techpanda/furniture/air-purifier-viewer-preview.mjs ./techpanda/furniture/dist/techpanda-air-devices-v4.fp3dpack ./techpanda/furniture/dist/air-devices-v4-production-browser
+```
+
+The harness checks all four wall orientations, elevations, `fan.*` and `switch.*` motion, stopped states, editor duplication/save-reload, floor/property views, Neon theme and scene-light count, plus existing purifier behavior. Its test plan and screenshots are synthetic and remain in ignored local output.

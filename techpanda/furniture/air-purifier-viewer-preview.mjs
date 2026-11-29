@@ -9,6 +9,8 @@ const output = resolve(root, process.argv[3] ?? "techpanda/furniture/dist/air-pu
 const signedPack = JSON.parse(readFileSync(signedPackPath, "utf8"));
 const pack = signedPack.payload;
 const packType = `pack:${pack.id}:custom_air_purifier`;
+const fanPackType = `pack:${pack.id}:wall_exhaust_fan`;
+if (pack.release !== 4 || !pack.items.some((item) => item.id === "wall_exhaust_fan")) throw new Error(`Expected signed Air Devices Pack release 4 with wall_exhaust_fan: ${signedPackPath}`);
 mkdirSync(output, { recursive: true });
 
 const server = createServer((req, res) => {
@@ -63,6 +65,10 @@ const initialStates = {
   "sensor.air_purifier_ip_3": state("sensor.air_purifier_ip_3", "unavailable"),
   "sensor.air_purifier_firmware_3": state("sensor.air_purifier_firmware_3", "unavailable"),
   "sensor.air_purifier_mdns_host_3": state("sensor.air_purifier_mdns_host_3", "unavailable"),
+  "fan.neon_exhaust": state("fan.neon_exhaust", "on", { percentage: 55 }),
+  "switch.neon_exhaust": state("switch.neon_exhaust", "on"),
+  "switch.neon_exhaust_off": state("switch.neon_exhaust_off", "off"),
+  "fan.neon_exhaust_unavailable": state("fan.neon_exhaust_unavailable", "unavailable", { percentage: 80 }),
 };
 
 const onNewDocument = (payload, states) => {
@@ -123,12 +129,13 @@ try {
   await page.waitForFunction(() => window.fp3dPanel?.data?.building && window.fp3dPanel.data.packsLoaded, { timeout: 30000 });
   await page.evaluate(() => [...window.fp3dPanel.renderRoot.querySelectorAll("button")].find((button) => /not now/i.test(button.textContent))?.click());
 
-  const prepared = await page.evaluate(async (type) => {
+  const prepared = await page.evaluate(async ({ type, fanType }) => {
     const panel = window.fp3dPanel;
     await panel.data.reloadPacks();
     const building = structuredClone(panel.data.building);
     const floors = building.floors.slice(0, 2);
     const make = (id, x, z, binds = null) => ({ id, name: id, type, x, z, rotation: 0, w: 0.32, d: 0.32, h: 0.7, variant: null, binds });
+    const makeFan = (id, x, z, rotation, mount_y, entity = undefined) => ({ id, name: id, type: fanType, x, z, rotation, w: 0.36, d: 0.10, h: 0.36, mount_y, variant: null, entity });
     for (const [index, floor] of floors.entries()) {
       floor.id = index ? "air-upper" : "air-ground";
       floor.name = index ? "Air Purifier Upper Floor" : "Air Purifier Ground Floor";
@@ -154,17 +161,53 @@ try {
     unavailableBinds.power = "switch.air_purifier_power_3"; unavailableBinds.status = "sensor.air_purifier_status_3";
     floors[0].furniture.push(make("purifier-active", 1.2, 1.1, activeBinds), make("purifier-off", 3.2, 1.1, offBinds));
     floors[1].furniture.push(make("purifier-unavailable", 2.2, 2.0, unavailableBinds));
+    // Face each room wall with the normal +z front axis, rotating around y in quarter turns.
+    floors[0].furniture.push(
+      makeFan("fan-wall-0", 2.5, 0.02, 0, 1.25, "fan.neon_exhaust"),
+      makeFan("fan-wall-90", 4.98, 2.0, 90, 1.45, "switch.neon_exhaust"),
+      makeFan("fan-wall-180", 2.5, 3.98, 180, 1.65, "switch.neon_exhaust_off"),
+      makeFan("fan-wall-270", 0.02, 2.0, 270, 1.85, "fan.neon_exhaust_unavailable"),
+      makeFan("fan-unbound", 4.55, 3.5, 0, 2.05),
+    );
+    floors[1].furniture.push(makeFan("fan-upper", 2.5, 0.02, 180, 2.15, "fan.neon_exhaust"));
     panel._mode = "view"; panel._floorId = null; panel._roomId = null; panel._explode = true;
     panel.data.edit(building);
     await panel.data.flush();
     await panel.data.reload();
     return { building: structuredClone(panel.data.building), powers: [activeBinds.power, offBinds.power, unavailableBinds.power] };
-  }, packType);
-  if (!prepared.building.floors.flatMap((floor) => floor.furniture).every((item) => item.type === packType)) throw new Error("Synthetic signed-pack plan did not load all expected purifier instances");
+  }, { type: packType, fanType: fanPackType });
+  if (!prepared.building.floors.flatMap((floor) => floor.furniture).every((item) => [packType, fanPackType].includes(item.type))) throw new Error("Synthetic signed-pack plan did not load all expected pack instances");
   await page.waitForFunction(() => {
     const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.viewer;
-    return viewer?.floorMap?.has("air-ground") && viewer?.floorMap?.has("air-upper") && viewer.packLive.has("purifier-active|rpm|spin||y|");
+    return viewer?.floorMap?.has("air-ground") && viewer?.floorMap?.has("air-upper") && viewer.packLive.has("purifier-active|rpm|spin||y|") && ["fan-wall-0", "fan-wall-90", "fan-wall-180", "fan-wall-270", "fan-unbound", "fan-upper"].every((id) => viewer.packSpins.has(id));
   }, { timeout: 30000 });
+
+  const fanGeometry = await page.evaluate(() => {
+    const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
+    const expected = { "fan-wall-0": [0, 0, 1], "fan-wall-90": [-1, 0, 0], "fan-wall-180": [0, 0, -1], "fan-wall-270": [1, 0, 0], "fan-unbound": [0, 0, 1], "fan-upper": [0, 0, -1] };
+    const fans = Object.entries(expected).map(([id, normal]) => {
+      const spin = viewer.packSpins.get(id);
+      const furniture = viewer.floorMap.get(id === "fan-upper" ? "air-upper" : "air-ground").floor.furniture.find((item) => item.id === id);
+      const angle = spin.group.rotation.y;
+      const actual = [Math.sin(angle), 0, Math.cos(angle)];
+      const baseY = spin.group.position.y;
+      const expectedY = furniture.mount_y;
+      return { id, axis: spin.axis, angle, actual, normal, baseY, expectedY, speed: spin.speed, aligned: spin.axis === "z" && actual.every((value, index) => Math.abs(value - normal[index]) < 1e-6), elevationMatches: Math.abs(baseY - expectedY) < 1e-6 };
+    });
+    const lights = []; viewer.scene.traverse((object) => { if (object.isLight) lights.push(object.type); });
+    return { fans, lights, theme: viewer.style.id };
+  });
+  if (!fanGeometry.fans.every((fan) => fan.aligned && fan.elevationMatches) || fanGeometry.fans.some((fan) => fan.axis !== "z")) throw new Error(`Wall fan direction, axis, or mounting height mismatch: ${JSON.stringify(fanGeometry)}`);
+  if (fanGeometry.theme !== "neon") throw new Error(`Production fan was not rendered in NeonPlan's native Neon theme: ${JSON.stringify(fanGeometry.theme)}`);
+  for (const [id, expected] of [["fan-wall-0", 0.55], ["fan-wall-90", 0.6], ["fan-wall-180", 0], ["fan-wall-270", 0], ["fan-unbound", 0], ["fan-upper", 0.55]]) {
+    const fan = fanGeometry.fans.find((entry) => entry.id === id);
+    if (!fan || Math.abs(fan.speed - expected) > 0.001) throw new Error(`Fan entity speed mismatch for ${id}: ${JSON.stringify(fan)}`);
+  }
+  if (fanGeometry.lights.length !== 0) throw new Error(`Wall fan unexpectedly created room lighting: ${JSON.stringify(fanGeometry.lights)}`);
+  const fanRotationBefore = await page.evaluate(() => Object.fromEntries(["fan-wall-0", "fan-wall-90", "fan-wall-180", "fan-wall-270", "fan-unbound"].map((id) => [id, window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packSpins.get(id).spinner.rotation.z])));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  const fanRotationAfter = await page.evaluate(() => Object.fromEntries(["fan-wall-0", "fan-wall-90", "fan-wall-180", "fan-wall-270", "fan-unbound"].map((id) => [id, window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.packSpins.get(id).spinner.rotation.z])));
+  if (!(Math.abs(fanRotationAfter["fan-wall-0"] - fanRotationBefore["fan-wall-0"]) > 0.01 && Math.abs(fanRotationAfter["fan-wall-90"] - fanRotationBefore["fan-wall-90"]) > 0.01) || ["fan-wall-180", "fan-wall-270", "fan-unbound"].some((id) => Math.abs(fanRotationAfter[id] - fanRotationBefore[id]) > 0.001)) throw new Error(`Fan animation/stationary states failed: ${JSON.stringify({ fanRotationBefore, fanRotationAfter })}`);
 
   // Exercise the actual production editor's library-add handler: a newly placed item must not inherit bindings.
   await page.evaluate(() => { const panel = window.fp3dPanel; panel._mode = "editor"; panel._floorId = "air-ground"; panel.requestUpdate(); });
@@ -189,6 +232,26 @@ try {
   if (!newItem || newItem.binds || newItem.entity || newItem.power) throw new Error(`Actual editor placement inherited entity bindings: ${JSON.stringify(newItem)}`);
   const savedNewItem = await page.evaluate(async (id) => { const panel = window.fp3dPanel; await panel.data.flush(); return panel.data.building.floors.flatMap((floor) => floor.furniture).find((item) => item.id === id) ?? null; }, newItem.id);
   if (!savedNewItem) throw new Error(`New item disappeared after saving: ${JSON.stringify({ newItem, building: await page.evaluate(() => window.fp3dPanel.data.building.floors.map((floor) => ({ id: floor.id, furniture: floor.furniture.map((item) => item.id) }))) })}`);
+
+  const fanDuplicate = await page.evaluate(async (id) => {
+    const panel = window.fp3dPanel;
+    const editor = panel.renderRoot.querySelector("fp3d-editor");
+    editor.selectItem("furniture", id);
+    editor.duplicateFurniture();
+    await panel.data.flush();
+    const floor = panel.data.building.floors.find((entry) => entry.id === "air-ground");
+    const original = floor.furniture.find((item) => item.id === id);
+    const copy = floor.furniture.find((item) => item.type === original.type && item.id !== id && item.entity === original.entity && Math.abs(item.x - (original.x + 0.3)) < 1e-6 && Math.abs(item.z - (original.z + 0.3)) < 1e-6);
+    return { original: structuredClone(original), copy: copy ? structuredClone(copy) : null };
+  }, "fan-wall-90");
+  if (!fanDuplicate.copy || fanDuplicate.copy.id === fanDuplicate.original.id || fanDuplicate.copy.rotation !== fanDuplicate.original.rotation || fanDuplicate.copy.mount_y !== fanDuplicate.original.mount_y || fanDuplicate.copy.entity !== "switch.neon_exhaust") throw new Error(`Production editor duplication lost fan location/rotation/elevation/binding: ${JSON.stringify(fanDuplicate)}`);
+  const fanAfterReload = await page.evaluate(async (id) => {
+    const panel = window.fp3dPanel;
+    await panel.data.flush(); await panel.data.reload();
+    const floor = panel.data.building.floors.find((entry) => entry.id === "air-ground");
+    return floor.furniture.find((item) => item.id === id) ?? null;
+  }, fanDuplicate.copy.id);
+  if (!fanAfterReload || fanAfterReload.rotation !== fanDuplicate.original.rotation || fanAfterReload.mount_y !== fanDuplicate.original.mount_y || fanAfterReload.entity !== fanDuplicate.original.entity) throw new Error(`Duplicated fan placement or binding did not survive plan reload: ${JSON.stringify({ fanDuplicate, fanAfterReload })}`);
 
   await page.evaluate(() => { const panel = window.fp3dPanel; panel._mode = "view"; panel._floorId = null; panel._explode = true; panel.requestUpdate(); });
   await page.waitForFunction(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.viewer?.floorMap?.get("air-ground")?.group?.visible, { timeout: 20000 });
@@ -354,7 +417,8 @@ try {
     manager.renderRoot.querySelector(".actions button")?.click();
     return { values, selectedBindings, calls: window.__airCalls };
   });
-  for (const [label, expected] of [["PM2.5 concentration", "7.0 µg/m³"], ["PM2.5 reference band", "Good"], ["Air quality sensor", "3"], ["Fan RPM", "840 rpm"], ["Fan speed", "42 %"], ["Mode", "Auto"], ["Sensor online", "On"], ["Wi-Fi", "On"], ["Sensor warm-up", "Ready"]]) if (managerStatus.values[label] !== expected) throw new Error(`Missing live status ${label}: ${JSON.stringify(managerStatus.values)}`);
+  for (const [label, expected] of [["PM2.5 concentration", "7.0 µg/m³"], ["PM2.5 reference band", "Good"], ["Air quality sensor", "3"], ["Fan speed", "42 %"], ["Mode", "Auto"], ["Sensor online", "On"], ["Wi-Fi", "On"], ["Sensor warm-up", "Ready"]]) if (managerStatus.values[label] !== expected) throw new Error(`Missing live status ${label}: ${JSON.stringify(managerStatus.values)}`);
+  if (!managerStatus.values["Fan RPM"]?.startsWith("840")) throw new Error(`Purifier RPM reading changed: ${JSON.stringify(managerStatus.values)}`);
   if (managerStatus.calls.length !== 1 || managerStatus.calls[0].domain !== "switch" || managerStatus.calls[0].service !== "turn_off" || managerStatus.calls[0].data.entity_id !== "switch.air_purifier_power") throw new Error(`Power control did not target the explicitly bound switch: ${JSON.stringify(managerStatus.calls)}`);
   await page.screenshot({ path: join(output, "production-manager-active-status.png"), fullPage: true });
   const managerStates = await page.evaluate(async (newId) => {
@@ -372,12 +436,16 @@ try {
     return { off, unavailable, unbound, calls: window.__airCalls, newId };
   }, newItem.id);
   if (managerStates.off.values["Wi-Fi"] !== "Off" || !managerStates.off.warning.includes("Wi-Fi disconnected") || managerStates.off.values["PM2.5 concentration"] !== "--" || managerStates.off.values["Mode"] !== "Manual") throw new Error(`Wi-Fi/disconnected purifier readings were incorrect: ${JSON.stringify(managerStates.off)}`);
-  if (managerStates.unavailable.values["PM2.5 concentration"] !== "--" || managerStates.unavailable.values["Air quality sensor"] !== "Unavailable" || managerStates.unavailable.values["Fan RPM"] !== "Unavailable" || managerStates.unavailable.values["Fan speed"] !== "Unavailable" || managerStates.unavailable.values["Mode"] !== "Unavailable" || managerStates.unavailable.values["Wi-Fi"] !== "Unavailable" || !managerStates.unavailable.disabled) throw new Error(`Unavailable entities displayed fabricated values or allowed control: ${JSON.stringify(managerStates.unavailable)}`);
+  if (managerStates.unavailable.values["PM2.5 concentration"] !== "--" || managerStates.unavailable.values["Air quality sensor"] !== "Unavailable" || !managerStates.unavailable.values["Fan RPM"]?.startsWith("-- · Unavailable") || managerStates.unavailable.values["Fan speed"] !== "Unavailable" || managerStates.unavailable.values["Mode"] !== "Unavailable" || managerStates.unavailable.values["Wi-Fi"] !== "Unavailable" || !managerStates.unavailable.disabled) throw new Error(`Unavailable entities displayed fabricated values or allowed control: ${JSON.stringify(managerStates.unavailable)}`);
   if (managerStates.unbound.values["PM2.5 concentration"] !== "Not linked" || managerStates.unbound.values["Power"] !== "Not linked" || !managerStates.unbound.disabled) throw new Error(`New purifier inherited live state: ${JSON.stringify(managerStates.unbound)}`);
   if (managerStates.calls.length !== 2 || managerStates.calls[0].data.entity_id !== "switch.air_purifier_power" || managerStates.calls[1].data.entity_id !== "switch.air_purifier_power_2" || managerStates.calls.some((call) => call.domain !== "switch")) throw new Error(`A purifier control targeted an unbound or non-switch entity: ${JSON.stringify(managerStates.calls)}`);
   await page.evaluate(() => { const p = window.fp3dPanel; p._mode = "view"; p._floorId = "air-ground"; p.requestUpdate(); });
   await page.waitForFunction(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.floorId === "air-ground");
   await page.screenshot({ path: join(output, "production-view-individual-floor.png"), fullPage: true });
+  await page.screenshot({ path: join(output, "production-wall-exhaust-fan-four-walls.png"), fullPage: true });
+  await page.evaluate(() => { const p = window.fp3dPanel; p._theme = "neon"; p.requestUpdate(); });
+  await page.waitForFunction(() => window.fp3dPanel.renderRoot.querySelector("fp3d-view3d")?.viewer?.style?.id === "neon", { timeout: 10000 });
+  await page.screenshot({ path: join(output, "production-wall-exhaust-fan-native-neon.png"), fullPage: true });
   await page.evaluate(() => {
     const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
     viewer.controls.view.target.set(1.2, 0.56, 1.24); viewer.controls.view.radius = 1.4; viewer.controls.view.theta = 0; viewer.controls.view.phi = 1.48; viewer.invalidate();
@@ -392,13 +460,14 @@ try {
       return v?.floorId === null && v?.explode === value && [...v.viewer.floorMap.values()].every((f) => Math.abs(f.y - f.ty) < 0.001);
     }, {}, explode, { timeout: 20000 });
     await page.screenshot({ path: join(output, filename), fullPage: true });
-    return page.evaluate((type) => [...window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.floorMap].map(([id, f]) => ({ id, y: f.y, target: f.ty, elevation: f.floor.elevation, worldY: f.floor.elevation + f.y, purifierIds: f.floor.furniture.filter((item) => item.type === type).map((item) => item.id) })), packType);
+    return page.evaluate(({ type, fanType }) => [...window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.floorMap].map(([id, f]) => ({ id, y: f.y, target: f.ty, elevation: f.floor.elevation, worldY: f.floor.elevation + f.y, purifierIds: f.floor.furniture.filter((item) => item.type === type).map((item) => item.id), fanIds: f.floor.furniture.filter((item) => item.type === fanType).map((item) => item.id) })), { type: packType, fanType: fanPackType });
   };
   const apart = await layout(true, "production-property-apart.png");
   const stacked = await layout(false, "production-property-stacked.png");
   const apartWorld = apart.find((floor) => floor.id === "air-upper").worldY - apart.find((floor) => floor.id === "air-ground").worldY;
   const stackedWorld = stacked.find((floor) => floor.id === "air-upper").worldY - stacked.find((floor) => floor.id === "air-ground").worldY;
   if (apartWorld <= stackedWorld || Math.abs(stackedWorld - 3) > 0.01) throw new Error(`Apart/Stacked floor transforms incorrect: Apart=${apartWorld}, Stacked=${stackedWorld}`);
+  if (!apart.every((floor) => floor.fanIds.length > 0) || !stacked.every((floor) => floor.fanIds.length > 0)) throw new Error(`Wall fans disappeared from Property View floor layouts: ${JSON.stringify({ apart, stacked })}`);
 
   // Edit a binding through the production manager, flush and reload the plan, then do a full browser refresh.
   await page.evaluate(() => { const p = window.fp3dPanel; p._mode = "air-purifier"; p.requestUpdate(); });
@@ -433,7 +502,7 @@ try {
   });
   if (!persistedDisplay.visible || persistedDisplay.signature !== "7.0|#45c878" || persistedDisplay.displays !== 4) throw new Error(`PM2.5 display did not restore from saved bindings after browser refresh: ${JSON.stringify(persistedDisplay)}`);
   if (failed.length || errors.length) throw new Error(`Browser failures: ${JSON.stringify({ failed, errors })}`);
-  const report = { runtime: "custom_components/neonplan3d/frontend production bundles", signedPack: signedPackPath, packRelease: pack.release, requestedBundles: productionRequests, newItem, managerStatus: managerStatus.values, instanceManagerStates: managerStates, mockedServiceCalls: managerStates.calls, fan: { movingOn: true, stationaryOff: true, stationaryUnavailable: true, rpmScaling, cappedVisualRpm: Math.max(...rpmScaling), unavailableStopped }, display: { valid: productionBundleProof.activeDisplay, pixels: productionBundleProof.activeDisplayPixels, colorBands: bandChecks, payloadFallback, warming: warmingDisplay, unavailable: unavailableStopped.display, restoredAfterRefresh: persistedDisplay, uniqueInstances: productionBundleProof.displayCount }, fault: { before: faultBefore, ...faultAfter, staticForMs: 700 }, sceneLights: productionBundleProof.sceneLights, apartWorldSeparation: apartWorld, stackedWorldSeparation: stackedWorld, persistedAfterRefresh: persisted, screenshots: output, networkFailures: failed, browserErrors: errors };
+  const report = { runtime: "custom_components/neonplan3d/frontend production bundles", signedPack: signedPackPath, packRelease: pack.release, requestedBundles: productionRequests, newItem, fan: { wallAxis: "z; perpendicular to each wall normal", orientationAndElevation: fanGeometry.fans, movingOn: { fanEntity: fanRotationAfter["fan-wall-0"] !== fanRotationBefore["fan-wall-0"], switchEntity: fanRotationAfter["fan-wall-90"] !== fanRotationBefore["fan-wall-90"] }, stationaryOffUnavailableUnbound: Object.fromEntries(["fan-wall-180", "fan-wall-270", "fan-unbound"].map((id) => [id, Math.abs(fanRotationAfter[id] - fanRotationBefore[id]) <= 0.001])), rotationBefore: fanRotationBefore, rotationAfter: fanRotationAfter, duplicate: fanDuplicate, duplicateAfterReload: fanAfterReload, nativeTheme: fanGeometry.theme, roomLights: fanGeometry.lights }, managerStatus: managerStatus.values, instanceManagerStates: managerStates, mockedServiceCalls: managerStates.calls, purifierFan: { movingOn: true, stationaryOff: true, stationaryUnavailable: true, rpmScaling, cappedVisualRpm: Math.max(...rpmScaling), unavailableStopped }, display: { valid: productionBundleProof.activeDisplay, pixels: productionBundleProof.activeDisplayPixels, colorBands: bandChecks, payloadFallback, warming: warmingDisplay, unavailable: unavailableStopped.display, restoredAfterRefresh: persistedDisplay, uniqueInstances: productionBundleProof.displayCount }, fault: { before: faultBefore, ...faultAfter, staticForMs: 700 }, sceneLights: productionBundleProof.sceneLights, apartWorldSeparation: apartWorld, stackedWorldSeparation: stackedWorld, propertyApartFanFloors: apart.map((floor) => ({ id: floor.id, fanIds: floor.fanIds })), propertyStackedFanFloors: stacked.map((floor) => ({ id: floor.id, fanIds: floor.fanIds })), persistedAfterRefresh: persisted, screenshots: output, networkFailures: failed, browserErrors: errors };
   writeFileSync(join(output, "production-viewer-verification.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally {

@@ -102,6 +102,15 @@ try {
       { id: "purifier-room-scene", item: item.id, view: "iso", scene: "room", state: "on", power: "on" },
       { id: "purifier-resized", item: item.id, view: "iso", state: "neutral", w: 0.36, d: 0.36, h: 0.78 },
     ];
+    if (item.id === "wall_exhaust_fan") return [
+      { id: "wall-exhaust-fan-unbound", item: item.id, view: "front", mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-off", item: item.id, view: "front", power: "off", mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-on", item: item.id, view: "front", power: "on", mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-isometric", item: item.id, view: "iso", mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-side", item: item.id, view: "side", mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-rotated", item: item.id, view: "front", rotation: 90, mount: item.wall_y ?? 1 },
+      { id: "wall-exhaust-fan-room", item: item.id, view: "iso", scene: "room", mount: item.wall_y ?? 1 },
+    ];
     return [];
   });
   for (const scenario of scenarios) {

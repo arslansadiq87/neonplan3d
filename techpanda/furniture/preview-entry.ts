@@ -2,7 +2,7 @@ import { Box3, Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, 
 import type { Furniture } from "../../frontend/src/model.ts";
 import { bindValue, liveGroups } from "../../frontend/src/live-parts.ts";
 import { packType, setPacks } from "../../frontend/src/packs.ts";
-import { pushFurniture, pushPackLive } from "../../frontend/src/viewer/furniture.ts";
+import { pushFurniture, pushPackLive, pushPackSpin } from "../../frontend/src/viewer/furniture.ts";
 import { GeoBuffer, LineBuffer } from "../../frontend/src/viewer/geo.ts";
 import "../../frontend/src/smart-rgb-runtime.ts";
 import { defaultSmartRgbConfig, smartRgbType, writeSmartRgbConfig } from "../../frontend/src/smart-rgb-config.ts";
@@ -35,6 +35,8 @@ const liveParts = item.parts.filter((part: { bind?: { kind?: string } }) => !!pa
 const bodyPack = { ...pack, items: pack.items.map((entry: typeof item) => ({ ...entry, parts: entry.parts.filter((part: { bind?: { kind?: string } }) => !part.bind) })) };
 const type = packType(pack.id, item.id);
 const furniture: Furniture = { id: "preview", type, x: 0, z: 0, rotation, w, d, h, variant: null, entity: null, power: null, mount_y: Number(mount) } as Furniture;
+const fanPowered = item.id === "wall_exhaust_fan" && params.get("power") === "on";
+if (item.id === "wall_exhaust_fan" && params.has("power")) furniture.entity = "switch.preview_fan";
 
 const rgbKind = smartRgbType(type);
 const pattern = params.get("pattern") ?? "rainbow";
@@ -97,7 +99,7 @@ if (item.id === "custom_air_purifier") {
 setPacks([bodyPack]);
 const body = new GeoBuffer();
 const bodyLines = new LineBuffer();
-pushFurniture(body, bodyLines, new GeoBuffer(), furniture, Number(mount), true);
+pushFurniture(body, bodyLines, new GeoBuffer(), furniture, Number(mount), item.id !== "wall_exhaust_fan");
 const companionId = params.get("companion");
 const companion = pack.items?.find((entry: typeof item) => entry.id === companionId);
 if (companion) {
@@ -125,6 +127,22 @@ if (params.get("scene") === "room") {
 const bodyMesh = new Mesh(body.geometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
 scene.add(bodyMesh);
 if (bodyLines.p.length) scene.add(new LineSegments(bodyLines.geometry(), new LineBasicMaterial({ vertexColors: true })));
+if (item.id === "wall_exhaust_fan") {
+  const spinBuffer = new GeoBuffer();
+  const spin = pushPackSpin(spinBuffer, item, w, d, h);
+  if (spin) {
+    const rotor = new Group();
+    const mesh = new Mesh(spinBuffer.geometry(), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+    rotor.add(mesh);
+    rotor.position.set(...spin.pivot);
+    rotor.rotation[spin.axis] = fanPowered ? -1.1 : 0;
+    const assembly = new Group();
+    assembly.add(rotor);
+    assembly.position.set(furniture.x, Number(mount), furniture.z);
+    assembly.rotation.y = -(rotation * Math.PI) / 180;
+    scene.add(assembly);
+  }
+}
 
 let levelValue = 1; // NeonPlan's native rest pose for an unbound live part is its full original geometry.
 let levelLabel = "No sensor (native unbound rest pose)";

@@ -5,9 +5,9 @@
   "name": "TechPanda Air Devices",
   "publisher": "TechPanda",
   "licensee": null,
-  "release": 3,
+  "release": 4,
   "instance": null,
-  "description": "Custom ESP32 air purifier with optional Home Assistant status and power bindings.",
+  "description": "Home air devices including an ESP32 air purifier and an entity-driven wall exhaust fan.",
   "features": [],
   "items": [
     {
@@ -55,6 +55,33 @@
         { "shape": "box", "x": 0, "z": 0.428, "w": 0.30, "d": 0.026, "y": 0.75, "h": 0.13, "color": "#70889c", "top": "#9aafbe" },
         { "shape": "box", "x": 0, "z": 0.444, "w": 0.22, "d": 0.010, "y": 0.785, "h": 0.065, "color": "#101c2b", "top": "#18293a" },
         { "shape": "cyl", "x": 0.34, "z": 0.443, "w": 0.034, "d": 0.034, "y": 0.80, "h": 0.025, "color": "#617c92", "bind": { "slot": "status", "kind": "blink" } }
+      ]
+    },
+    {
+      "id": "wall_exhaust_fan",
+      "name": { "en": "Wall Exhaust Fan" },
+      "size": [0.36, 0.10, 0.36],
+      "electric": true,
+      "mount": "wall",
+      "wall_y": 1.65,
+      "group": "smarthome",
+      "room": ["bathroom", "utility", "kitchen"],
+      "tags": ["wall exhaust fan", "ventilation", "extractor fan", "bathroom fan"],
+      "symbol": [{ "shape": "rect", "x": 0, "z": 0, "w": 0.90, "d": 0.90 }],
+      "parts": [
+        { "shape": "box", "x": 0, "z": -0.20, "w": 0.94, "d": 0.56, "y": 0.03, "h": 0.94, "color": "#26384b", "top": "#354c62", "edges": "faint" },
+        { "shape": "box", "x": 0, "z": 0.18, "w": 0.98, "d": 0.18, "y": 0.02, "h": 0.98, "color": "#30465c", "top": "#405a70", "edges": "faint" },
+        { "shape": "box", "x": 0, "z": 0.285, "w": 0.76, "d": 0.05, "y": 0.12, "h": 0.76, "color": "#1c2b3b", "top": "#263b50" },
+        { "shape": "cyl", "axis": "z", "x": 0, "z": 0.32, "w": 0.69, "d": 0.07, "y": 0.50, "h": 0.69, "color": "#3c6177", "top": "#527b91" },
+        { "shape": "cyl", "axis": "z", "x": 0, "z": 0.365, "w": 0.57, "d": 0.05, "y": 0.50, "h": 0.57, "color": "#172536", "top": "#22384b" },
+        { "shape": "box", "x": 0, "z": 0.405, "w": 0.12, "d": 0.035, "y": 0.64, "h": 0.29, "color": "#6d8796", "top": "#8ba4b0", "spin": "z" },
+        { "shape": "box", "x": -0.14, "z": 0.405, "w": 0.24, "d": 0.035, "y": 0.365, "h": 0.12, "color": "#627c8b", "top": "#819ba8", "spin": "z" },
+        { "shape": "box", "x": 0.14, "z": 0.405, "w": 0.24, "d": 0.035, "y": 0.365, "h": 0.12, "color": "#627c8b", "top": "#819ba8", "spin": "z" },
+        { "shape": "cyl", "axis": "z", "x": 0, "z": 0.43, "w": 0.12, "d": 0.04, "y": 0.50, "h": 0.12, "color": "#7893a2", "top": "#9ab1bd" },
+        { "shape": "box", "x": 0, "z": 0.455, "w": 0.018, "d": 0.022, "y": 0.50, "h": 0.66, "color": "#547184" },
+        { "shape": "box", "x": 0, "z": 0.455, "w": 0.66, "d": 0.022, "y": 0.50, "h": 0.018, "color": "#547184" },
+        { "shape": "box", "x": -0.23, "z": 0.455, "w": 0.015, "d": 0.022, "y": 0.50, "h": 0.66, "color": "#354f63" },
+        { "shape": "box", "x": 0.23, "z": 0.455, "w": 0.015, "d": 0.022, "y": 0.50, "h": 0.66, "color": "#354f63" }
       ]
     }
   ]
