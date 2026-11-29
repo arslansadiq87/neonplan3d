@@ -1,0 +1,49 @@
+{
+  "format": "fp3dpack",
+  "version": 1,
+  "id": "studio.techpanda.workshop_equipment",
+  "name": "TechPanda Workshop Equipment",
+  "publisher": "TechPanda",
+  "licensee": null,
+  "release": 1,
+  "instance": null,
+  "description": "Generic workshop equipment, starting with an optional Home Assistant monitored FDM 3D printer.",
+  "features": [],
+  "items": [{
+    "id": "fdm_3d_printer",
+    "name": { "en": "3D Printer" },
+    "size": [0.5, 0.5, 0.65],
+    "electric": true,
+    "mount": "floor",
+    "group": "workshop",
+    "room": ["utility", "office", "garage", "workshop"],
+    "tags": ["3D printer", "FDM", "workshop", "printer", "fabrication"],
+    "symbol": [{ "shape": "rect", "x": 0, "z": 0, "w": 0.96, "d": 0.96 }],
+    "slots": [
+      { "id": "status", "name": { "en": "Printer status" }, "domains": ["sensor", "binary_sensor"] },
+      { "id": "progress", "name": { "en": "Print progress" }, "domains": ["sensor"] },
+      { "id": "connectivity", "name": { "en": "Printer connectivity" }, "domains": ["binary_sensor", "sensor"] },
+      { "id": "nozzle", "name": { "en": "Nozzle temperature" }, "domains": ["sensor"] },
+      { "id": "nozzle_target", "name": { "en": "Nozzle target temperature" }, "domains": ["sensor", "number"] },
+      { "id": "bed", "name": { "en": "Bed temperature" }, "domains": ["sensor"] },
+      { "id": "bed_target", "name": { "en": "Bed target temperature" }, "domains": ["sensor", "number"] },
+      { "id": "remaining", "name": { "en": "Remaining print time" }, "domains": ["sensor"] }
+    ],
+    "parts": [
+      { "shape": "box", "x": 0, "z": 0, "w": 0.98, "d": 0.97, "y": 0.01, "h": 0.09, "color": "#26384b", "top": "#354b62", "edges": "faint" },
+      { "shape": "box", "x": 0, "z": -0.04, "w": 0.84, "d": 0.78, "y": 0.11, "h": 0.025, "color": "#172536", "top": "#202f43" },
+      { "shape": "box", "x": -0.43, "z": -0.39, "w": 0.065, "d": 0.07, "y": 0.10, "h": 0.83, "color": "#344c63", "top": "#47627a", "edges": "faint" },
+      { "shape": "box", "x": 0.43, "z": -0.39, "w": 0.065, "d": 0.07, "y": 0.10, "h": 0.83, "color": "#344c63", "top": "#47627a", "edges": "faint" },
+      { "shape": "box", "x": 0, "z": -0.39, "w": 0.94, "d": 0.07, "y": 0.88, "h": 0.07, "color": "#405a70", "top": "#526f85", "edges": "faint" },
+      { "shape": "box", "x": 0, "z": -0.39, "w": 0.86, "d": 0.10, "y": 0.80, "h": 0.055, "color": "#526b7e", "top": "#648095", "edges": "faint" },
+      { "shape": "box", "x": 0, "z": -0.39, "w": 0.16, "d": 0.17, "y": 0.76, "h": 0.15, "color": "#26384b", "top": "#3c566c", "edges": "faint", "bind": { "slot": "status", "kind": "slide", "axis": "x", "amount": 0.34 } },
+      { "shape": "box", "x": 0, "z": -0.04, "w": 0.82, "d": 0.74, "y": 0.14, "h": 0.035, "color": "#243346", "top": "#304458", "edges": "faint" },
+      { "shape": "cyl", "x": 0.30, "z": -0.39, "w": 0.20, "d": 0.20, "y": 0.89, "h": 0.025, "color": "#566b7d", "top": "#74889a" },
+      { "shape": "cyl", "x": 0.30, "z": -0.39, "w": 0.14, "d": 0.14, "y": 0.92, "h": 0.07, "color": "#28394b", "top": "#3c5267" },
+      { "shape": "cyl", "x": 0.30, "z": -0.39, "w": 0.045, "d": 0.045, "y": 0.95, "h": 0.025, "color": "#718596", "top": "#8ba0ae" },
+      { "shape": "box", "x": 0.38, "z": 0.12, "w": 0.18, "d": 0.08, "y": 0.22, "h": 0.14, "color": "#40566d", "top": "#536e85", "edges": "faint" },
+      { "shape": "box", "x": 0.38, "z": 0.164, "w": 0.14, "d": 0.012, "y": 0.25, "h": 0.08, "color": "#121e2c", "top": "#18293a" },
+      { "shape": "cyl", "x": 0.47, "z": 0.08, "w": 0.035, "d": 0.035, "y": 0.25, "h": 0.035, "color": "#647b8d", "bind": { "slot": "status", "kind": "blink" } }
+    ]
+  }]
+}

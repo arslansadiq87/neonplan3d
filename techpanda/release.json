@@ -5,18 +5,19 @@
     "downstream_owner":  "arslansadiq87",
     "downstream_repository":  "neonplan3d",
     "downstream_branch":  "techpanda-custom",
-    "previous_downstream_version":  "4.0.2.4b13",
-    "downstream_version":  "4.0.2.4b14",
-    "release_tag":  "v4.0.2.4b14",
-    "release_status":  "published_testing_prerelease",
+    "previous_downstream_version":  "4.0.2.4b14",
+    "downstream_version":  "4.0.2.4b15",
+    "release_tag":  "v4.0.2.4b15",
+    "release_status":  "prepared_testing_candidate",
     "assets_sha256":  {
-                          "SHA256SUMS-v4.0.2.4b14.txt":  "ca96430689dd422fb4b9ff6ab8ae50b8ca67756d7fba669f64d76f904f57a2d8",
-                          "neonplan3d.zip":  "379ecef875de68cbcaabb973ab4ea543a6dc6ede65bfcaff2ebf7c9e0d00f696",
-                          "techpanda-smart-rgb-lighting-v2.fp3dpack":  "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
+                          "neonplan3d.zip":  "add5e58284c69c6ff930b41bdabdd510e54b8f4a0d99b917546c858476fd3d09",
+                          "techpanda-workshop-equipment-v1.fp3dpack":  "830f13018bfef4a6aef0c5a4e7a8995e60be7b13117eee1466ab32f88a63786e",
                           "techpanda-cctv-network.fp3dpack":  "7f9c79b0996073631568bc6a523b3cac1ba2368a98f319e44e02c3f5ea1d5ee6",
-                          "techpanda-water-tanks-v4.fp3dpack":  "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
                           "techpanda-air-devices-v4.fp3dpack":  "bd3059a4958407d0a7cdefa6e6800c5f8308dfca1e68cef4acdb87e4bacc3051",
-                          "techpanda-smart-rgb-ha-examples.zip":  "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd"
+                          "techpanda-smart-rgb-lighting-v2.fp3dpack":  "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
+                          "techpanda-water-tanks-v4.fp3dpack":  "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
+                          "techpanda-smart-rgb-ha-examples.zip":  "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd",
+                          "SHA256SUMS-v4.0.2.4b15.txt":  "34607db7083f1533e5f42b67811cab1574673eebe117a5f6dce61b4c45c60fbc"
                       },
     "runtime_overlay_paths":  [
                                   "packs.py",
@@ -32,29 +33,32 @@
                                   "frontend/chunks/underground-inspection-NEBRJLE7.js",
                                   "frontend/chunks/chunk-AXHOQEID.js",
                                   "frontend/chunks/underground-inspection-TZR76RO6.js",
-                                  "frontend/neonplan3d-air-purifier.js"
+                                  "frontend/neonplan3d-air-purifier.js",
+                                  "frontend/neonplan3d-workshop.js"
                               ],
     "stable_rollback_version":  "4.0.2.3",
     "pending_runtime_overlay_paths":  [
 
                                       ],
-    "release_notes":  "techpanda/release-notes-v4.0.2.4b14.md",
-    "checksums_file":  "techpanda/dist/SHA256SUMS-v4.0.2.4b14.txt",
+    "release_notes":  "techpanda/release-notes-v4.0.2.4b15.md",
+    "checksums_file":  "techpanda/dist/SHA256SUMS-v4.0.2.4b15.txt",
     "release_assets":  [
                            "neonplan3d.zip",
+                           "techpanda-workshop-equipment-v1.fp3dpack",
                            "techpanda-cctv-network.fp3dpack",
                            "techpanda-air-devices-v4.fp3dpack",
                            "techpanda-smart-rgb-lighting-v2.fp3dpack",
                            "techpanda-water-tanks-v4.fp3dpack",
                            "techpanda-smart-rgb-ha-examples.zip",
-                           "SHA256SUMS-v4.0.2.4b14.txt"
+                           "SHA256SUMS-v4.0.2.4b15.txt"
                        ],
     "frontend_bundle_sizes_kb":  {
                                      "neonplan3d-smart-rgb.js":  52.3,
                                      "neonplan3d-infrastructure.js":  55.7,
-                                     "neonplan3d-3d.js":  937.4,
+                                     "neonplan3d-3d.js":  939.8,
                                      "neonplan3d-editor.js":  1154.7,
                                      "neonplan3d-air-purifier.js":  31.7,
-                                     "neonplan3d.js":  808.3
+                                     "neonplan3d-workshop.js":  24.7,
+                                     "neonplan3d.js":  809.9
                                  }
 }

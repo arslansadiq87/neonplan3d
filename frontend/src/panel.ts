@@ -13,6 +13,7 @@ import { loadEditor } from "./load-editor.ts";
 import { loadInfrastructureManager } from "./load-infrastructure.ts";
 import { loadSmartRgb } from "./load-smart-rgb.ts";
 import { loadAirPurifier } from "./load-air-purifier.ts";
+import { loadWorkshopPrinter } from "./load-workshop-printer.ts";
 import "./components/plan-overview.ts";
 import "./components/plan-picker.ts";
 import { alertText, type Alert } from "./alerts.ts";
@@ -53,7 +54,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 /** The corners of the clock, as arrows in the view menu (the full name is the button's title). */
 const CLOCK_ARROW: Record<Exclude<ClockPos, "off">, string> = { tl: "↖", tr: "↗", bl: "↙", br: "↘" };
 
-type Mode = "view" | "editor" | "extensions" | "infrastructure" | "smart-rgb" | "air-purifier";
+type Mode = "view" | "editor" | "extensions" | "infrastructure" | "smart-rgb" | "air-purifier" | "workshop-printer";
 
 /** View preferences belong to the device (a wall tablet wants other settings than a desktop). */
 const prefs = {
@@ -167,6 +168,8 @@ export class Floorplan3dPanel extends LitElement {
   private _smartRgbLoading = false;
   private _airPurifierReady = false;
   private _airPurifierLoading = false;
+  private _workshopPrinterReady = false;
+  private _workshopPrinterLoading = false;
   private _smartRgbStateSignature = "";
   private _smartRgbStateBuilding: Building | null = null;
   private _infraFocus = "";
@@ -388,6 +391,7 @@ export class Floorplan3dPanel extends LitElement {
     if (mode === "infrastructure") Promise.all([loadInfrastructureManager(),loadEditor()]).then(()=>{this._infrastructureReady=true;this._editorReady=true;this.requestUpdate();}).catch((err:unknown)=>{this.data.error=String(err);});
     if (mode === "smart-rgb") loadSmartRgb().then(()=>{this._smartRgbReady=true;this.requestUpdate();}).catch((err:unknown)=>{this.data.error=String(err);});
     if (mode === "air-purifier") loadAirPurifier().then(()=>{this._airPurifierReady=true;this.requestUpdate();}).catch((err:unknown)=>{this.data.error=String(err);});
+    if (mode === "workshop-printer") loadWorkshopPrinter().then(()=>{this._workshopPrinterReady=true;this.requestUpdate();}).catch((err:unknown)=>{this.data.error=String(err);});
     countView(mode);
   }
 
@@ -817,6 +821,11 @@ export class Floorplan3dPanel extends LitElement {
         this.requestUpdate();
       }).catch((err: unknown) => { this._airPurifierLoading = false; this.data.error = String(err); });
     }
+    const workshopItems = smartBuilding?.floors.some(floor => floor.furniture.some(item => item.type === "pack:studio.techpanda.workshop_equipment:fdm_3d_printer")) ?? false;
+    if (workshopItems && !this._workshopPrinterReady && !this._workshopPrinterLoading) {
+      this._workshopPrinterLoading = true;
+      void loadWorkshopPrinter().then(() => { this._workshopPrinterReady = true; this._workshopPrinterLoading = false; const view = this.view3d() as (HTMLElement & { hass?: HomeAssistant; refreshFurniture?: () => void }) | null; if (view) { view.hass = this.hass; view.refreshFurniture?.(); } this.requestUpdate(); }).catch((err: unknown) => { this._workshopPrinterLoading = false; this.data.error = String(err); });
+    }
     const smartItems = smartBuilding?.floors.some(floor => floor.furniture.some(item => item.type.startsWith("pack:studio.techpanda.smart_rgb_lighting:"))) ?? false;
     if (smartItems && !this._smartRgbReady && !this._smartRgbLoading) {
       this._smartRgbLoading = true;
@@ -1220,6 +1229,8 @@ export class Floorplan3dPanel extends LitElement {
                 ? this.renderSmartRgb(b)
                 : this._mode === "air-purifier" && this.isAdmin
                   ? this.renderAirPurifier(b)
+              : this._mode === "workshop-printer" && this.isAdmin
+                ? this.renderWorkshopPrinter(b)
               : this.renderView(this._site ? (this.siteBuilding() ?? b) : b)
           : nothing}
         ${this.renderGift()}
@@ -1319,7 +1330,8 @@ export class Floorplan3dPanel extends LitElement {
     }
     const hasRgb = this.data.building?.floors.some(floor => floor.furniture.some(item => item.type.startsWith("pack:studio.techpanda.smart_rgb_lighting:"))) ?? false;
     const hasPurifier = this.data.building?.floors.some(floor => floor.furniture.some(item => item.type === "pack:studio.techpanda.air_devices:custom_air_purifier")) ?? false;
-    return html`<div class="fp3d-body"><button class="fp3d-btn fp3d-primary" @click=${() => this.setMode("infrastructure")}>TechPanda Infrastructure Manager</button>${hasRgb ? html`<button class="fp3d-btn fp3d-primary" style="margin-left:8px" @click=${() => this.setMode("smart-rgb")}>TechPanda Smart RGB Lighting</button>` : nothing}${hasPurifier ? html`<button class="fp3d-btn fp3d-primary" style="margin-left:8px" @click=${() => this.setMode("air-purifier")}>TechPanda Air Purifier</button>` : nothing}<fp3d-extensions
+    const hasWorkshopPrinter = this.data.building?.floors.some(floor => floor.furniture.some(item => item.type === "pack:studio.techpanda.workshop_equipment:fdm_3d_printer")) ?? false;
+    return html`<div class="fp3d-body"><button class="fp3d-btn fp3d-primary" @click=${() => this.setMode("infrastructure")}>TechPanda Infrastructure Manager</button>${hasRgb ? html`<button class="fp3d-btn fp3d-primary" style="margin-left:8px" @click=${() => this.setMode("smart-rgb")}>TechPanda Smart RGB Lighting</button>` : nothing}${hasPurifier ? html`<button class="fp3d-btn fp3d-primary" style="margin-left:8px" @click=${() => this.setMode("air-purifier")}>TechPanda Air Purifier</button>` : nothing}${hasWorkshopPrinter ? html`<button class="fp3d-btn fp3d-primary" style="margin-left:8px" @click=${() => this.setMode("workshop-printer")}>TechPanda Workshop Equipment</button>` : nothing}<fp3d-extensions
       class="fp3d-body"
       .hass=${this.hass}
       .packs=${this.data.packs}
@@ -1356,6 +1368,14 @@ export class Floorplan3dPanel extends LitElement {
       @air-purifier-edit=${(e: CustomEvent<Building>) => this.data.edit(e.detail)}
       @close-manager=${() => this.setMode("extensions")}
     ></techpanda-air-purifier-manager>`;
+  }
+
+  private renderWorkshopPrinter(b: Building) {
+    if (!this._workshopPrinterReady) return html`<div class="fp3d-empty"><p>${this.t("loading")}</p></div>`;
+    return html`<techpanda-workshop-printer-manager class="fp3d-body" .hass=${this.hass} .building=${b}
+      @workshop-printer-edit=${(e: CustomEvent<Building>) => this.data.edit(e.detail)}
+      @close-manager=${() => this.setMode("extensions")}
+    ></techpanda-workshop-printer-manager>`;
   }
 
   private renderEditor(b: Building) {

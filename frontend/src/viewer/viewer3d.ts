@@ -756,7 +756,7 @@ export class FloorplanViewer {
   private spinSpeeds = new Map<string, number>();
   private spinMat: MeshBasicMaterial | null = null;
   /** Live parts of pack items (3.4): a model per item and group (slot + kind) at its pivot, moved to its value. */
-  private packLive = new Map<string, { group: Group; inner: Group; mesh: Mesh; edges: LineSegments | null; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; floorId: string; y: number; sig: string; target: number; value: number; underground: boolean; airPurifier: boolean }>();
+  private packLive = new Map<string, { group: Group; inner: Group; mesh: Mesh; edges: LineSegments | null; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; width: number; rest: number; floorId: string; y: number; sig: string; target: number; value: number; underground: boolean; airPurifier: boolean; workshopPrinter: boolean }>();
   private liveValues = new Map<string, number>();
   private liveLast = 0;
   private purifierDisplays = new Map<string, { group: Group; mesh: Mesh; texture: CanvasTexture; canvas: HTMLCanvasElement; signature: string }>();
@@ -6000,9 +6000,10 @@ export class FloorplanViewer {
   }
 
   /** The live parts' values from Home Assistant: each group with its slot's entity (or the item's own with one slot). */
-  setLiveStates(states: Record<string, HassEntity>, own: (furnitureId: string) => string | null): void {
+  setLiveStates(states: Record<string, HassEntity>, own: (furnitureId: string) => string | null, mods?: Building["mods"]): void {
     this.purifierStates = states;
     this.syncAirPurifierDisplays();
+    this.syncWorkshopPrinterDisplays(mods);
     const values = new Map<string, number>();
     for (const fv of this.floors) {
       for (const f of fv.floor.furniture) {
@@ -6014,6 +6015,10 @@ export class FloorplanViewer {
           if (g.bind.kind === "level" && this.undergroundTools?.isUndergroundTank(f)) {
             const reading = this.undergroundTools.readTankWater(f, states);
             values.set(`${f.id}|${key}`, reading?.fraction ?? NaN);
+          } else if (f.type === "pack:studio.techpanda.workshop_equipment:fdm_3d_printer" && g.bind.slot === "status") {
+            const display = window.__tpWorkshopPrinterDisplay?.(f, states, mods);
+            const value = g.bind.kind === "blink" ? (display?.phase === "error" ? -1 : ["preparing", "heating", "paused"].includes(display?.phase ?? "") ? 0.4 : display?.phase === "completed" ? 0.7 : display?.phase === "printing" ? 1 : 0) : display?.active ? 1 : 0;
+            values.set(`${f.id}|${key}`, value);
           } else {
             let value = ent ? bindValue(g.bind.kind, states[ent]) : NaN;
             if (isAirPurifier(f.type)) {
@@ -6034,6 +6039,38 @@ export class FloorplanViewer {
     // nothing live in the plan and nothing shown: no work
     if (!values.size && !this.packLive.size) return;
     this.setLiveParts(values);
+  }
+
+  /** Compact, non-emissive printer status display; it follows the placed item's scale and local transform. */
+  private syncWorkshopPrinterDisplays(mods?: Building["mods"]): void {
+    const seen = new Set<string>();
+    for (const fv of this.floors) for (const f of fv.floor.furniture) {
+      if (f.type !== "pack:studio.techpanda.workshop_equipment:fdm_3d_printer") continue;
+      seen.add(f.id);
+      let display = this.purifierDisplays.get(`workshop:${f.id}`);
+      if (!display) {
+        const canvas = document.createElement("canvas"); canvas.width = 256; canvas.height = 128;
+        const texture = new CanvasTexture(canvas); texture.colorSpace = SRGBColorSpace;
+        const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: texture, toneMapped: false, depthTest: true, depthWrite: false, side: DoubleSide }));
+        const group = new Group(); group.add(mesh); display = { group, mesh, texture, canvas, signature: "" };
+        this.purifierDisplays.set(`workshop:${f.id}`, display);
+      }
+      if (display.group.parent !== fv.group) fv.group.add(display.group);
+      const base = mountBase(fv.floor, f); display.group.position.set(f.x, base, f.z); display.group.rotation.y = -(f.rotation * DEG); display.group.scale.x = f.mirror ? -1 : 1;
+      display.mesh.scale.set(f.w * 0.27, f.h * 0.12, 1); display.mesh.position.set(f.w * 0.38, f.h * 0.38, f.d * 0.166);
+      const resolved = window.__tpWorkshopPrinterDisplay?.(f, this.purifierStates, mods);
+      const phase = resolved?.label ?? "Unavailable"; const pct = resolved?.progress ?? null;
+      const value = resolved?.linked ? (pct === null ? phase : `${phase}  ${pct.toFixed(0)}%`) : "UNBOUND";
+      const color = resolved?.color ?? "#71808a"; const sig = `${value}|${color}`;
+      if (sig === display.signature) continue; display.signature = sig;
+      const ctx = display.canvas.getContext("2d"); if (!ctx) continue;
+      ctx.clearRect(0, 0, 256, 128); ctx.fillStyle = "#101923"; ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = color; ctx.font = "600 30px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(value.slice(0, 18), 128, 64);
+      display.texture.needsUpdate = true;
+    }
+    for (const [id, display] of this.purifierDisplays) if (id.startsWith("workshop:") && !seen.has(id.slice(9))) {
+      display.group.removeFromParent(); display.mesh.geometry.dispose(); (display.mesh.material as Material).dispose(); display.texture.dispose(); this.purifierDisplays.delete(id);
+    }
   }
 
   /** One non-emissive, depth-tested front display per placed purifier; reused across scene rebuilds. */
@@ -6076,7 +6113,7 @@ export class FloorplanViewer {
       ctx.font = "500 23px system-ui"; ctx.fillText("µg/m³", 128, 119);
       display.texture.needsUpdate = true;
     }
-    for (const [id, display] of this.purifierDisplays) if (!seen.has(id)) {
+    for (const [id, display] of this.purifierDisplays) if (!id.startsWith("workshop:") && !seen.has(id)) {
       display.group.removeFromParent(); display.mesh.geometry.dispose();
       (display.mesh.material as Material).dispose(); display.texture.dispose(); this.purifierDisplays.delete(id);
     }
@@ -6132,7 +6169,7 @@ export class FloorplanViewer {
             group.position.set(f.x, base, f.z);
             group.rotation.y = -(f.rotation * DEG);
             if (f.mirror) group.scale.x = -1;
-          live = { group, inner, mesh, edges, mat, bind: made.bind, depth: made.depth, rest: made.rest, floorId: fv.floor.id, y: base + made.pivot[1], sig, target: NaN, value: NaN, underground: item.group === "underground_water_storage", airPurifier: isAirPurifier(f.type) };
+            live = { group, inner, mesh, edges, mat, bind: made.bind, depth: made.depth, width: made.width, rest: made.rest, floorId: fv.floor.id, y: base + made.pivot[1], sig, target: NaN, value: NaN, underground: item.group === "underground_water_storage", airPurifier: isAirPurifier(f.type), workshopPrinter: f.type === "pack:studio.techpanda.workshop_equipment:fdm_3d_printer" };
             this.packLive.set(id, live);
             this.poseLive(live, 0);
           }
@@ -6153,7 +6190,7 @@ export class FloorplanViewer {
   }
 
   /** A live part at its value: turned open, slid out, filled, tinted. */
-  private poseLive(l: { inner: Group; mesh: Mesh; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; rest: number; value: number; underground?: boolean; airPurifier?: boolean }, now: number): void {
+  private poseLive(l: { inner: Group; mesh: Mesh; mat: MeshBasicMaterial | null; bind: PartBind; depth: number; width?: number; rest: number; value: number; underground?: boolean; airPurifier?: boolean; workshopPrinter?: boolean }, now: number): void {
     const b = l.bind;
     // no entity linked: the part as the item was drawn before (closed, full, in its own colour)
     if (Number.isNaN(l.value)) {
@@ -6175,12 +6212,17 @@ export class FloorplanViewer {
         break;
       }
       case "slide":
-        l.mesh.position.z = Math.max(0, v) * (b.amount ?? 0.45) * l.depth;
+        if (b.axis === "x") l.mesh.position.x = l.workshopPrinter && v > 0.5 ? Math.sin(now / 520) * (b.amount ?? 0.34) * (l.width ?? l.depth) : Math.max(0, v) * (b.amount ?? 0.45) * (l.width ?? l.depth);
+        else l.mesh.position.z = Math.max(0, v) * (b.amount ?? 0.45) * l.depth;
         break;
       case "level":
         l.mesh.scale.y = l.underground ? Math.max(0, Math.min(1, v)) : Math.max(0.02, Math.min(1, v));
         break;
       case "blink": {
+        if (l.workshopPrinter) {
+          l.mat?.color.setHex(v < -0.5 ? 0xe45b60 : v > 0.85 ? 0x39c8dc : v > 0.6 ? 0x45c878 : v > 0.2 ? 0xd9a84e : 0x71808a);
+          break;
+        }
         if (l.airPurifier) {
           // Purifier status uses small, stable accents: cyan while running, muted amber for warnings, slate while idle.
           l.mat?.color.setHex(v > 0.5 ? 0x38aeb8 : v < -0.5 ? 0xb88755 : 0x45586b);
@@ -6232,6 +6274,8 @@ export class FloorplanViewer {
           moving = true;
         }
       }
+      if (l.workshopPrinter && l.target > 0.5) { l.value = 1; moving = true; this.poseLive(l, now); continue; }
+      if (l.workshopPrinter && l.target <= 0.5 && l.value > 0.5) { l.value = 0; this.poseLive(l, now); }
       if (!Number.isNaN(l.target) && l.value !== l.target) {
         // about a second from closed to open
         const step = dt * 1.6;

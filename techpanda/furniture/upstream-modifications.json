@@ -980,6 +980,94 @@
                                              "official_keys_preserved":  [
 
                                                                          ]
+                                         },
+                                         {
+                                             "path":  "frontend/build.mjs",
+                                             "change":  "Build and fingerprint a separately lazy-loaded Workshop Equipment manager bundle with a 120 KB independent budget.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/workshop-printer-config.ts",
+                                             "change":  "Resolve manufacturer-neutral printer states/progress, saved aliases and per-instance watched bindings.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/workshop-printer-manager.ts",
+                                             "change":  "Add lazy per-printer bindings, information, mapping/progress configuration and guarded explicit controls.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/workshop-printer-entry.ts",
+                                             "change":  "Register the lazy Workshop Equipment manager and expose optional printer runtime hooks.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/load-workshop-printer.ts",
+                                             "change":  "Load the Workshop Equipment bundle through a cache-busted dynamic import.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/panel.ts",
+                                             "change":  "Load and route to Workshop Equipment lazily when a printer item exists or the panel is opened.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/components/view3d.ts",
+                                             "change":  "Watch optional Workshop Equipment entities and pass saved config into viewer state resolution.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/viewer3d.ts",
+                                             "change":  "Render a non-emissive printer status display and illustrative print-confirmed head motion.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/viewer/furniture.ts",
+                                             "change":  "Expose normalized item width to keep the animated print head within resized printer bounds.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/workshop-printer-config.test.ts",
+                                             "change":  "Add focused state, progress, connectivity, and watched-binding regression cases.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  ".github/workflows/techpanda-ci.yml",
+                                             "change":  "Run a Workshop Equipment source-contract test during the manual exact-SHA CI workflow.",
+                                             "official_keys_preserved":  [
+
+                                             ],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
                                          }
                                      ],
     "custom_source_outside_runtime":  "techpanda/furniture/",

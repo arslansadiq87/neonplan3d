@@ -1386,6 +1386,7 @@ export class Fp3dView3d extends LitElement {
         weatherEntityId: this.weatherEntityId,
       });
       if (typeof window !== "undefined" && window.__tpSmartRgbWatched) this.watched = [...new Set([...this.watched, ...window.__tpSmartRgbWatched(b)])];
+      if (typeof window !== "undefined" && window.__tpWorkshopPrinterWatched) this.watched = [...new Set([...this.watched, ...window.__tpWorkshopPrinterWatched(b)])];
       if (anyModule()) this.watched = [...new Set([...this.watched, ...moduleWatched(this.sceneHost(hass, b))])];
       // the helper that picks the style: its change alone redraws the house (#1170)
       const styleHelper = this.styleEntity || b.settings.style_entity;
@@ -3512,7 +3513,7 @@ export class Fp3dView3d extends LitElement {
     }
     this.viewer?.setSpinSpeeds(spins);
     // live parts of pack items (3.4): the viewer reads their slots' entities itself
-    this.viewer?.setLiveStates(hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null);
+    this.viewer?.setLiveStates(hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null, b.mods);
     // a module's band of light round an item, or its layers (a tank warm above, cool below): on any item, over its own glow
     for (const g of glows.values()) {
       if (g.top) screens.set(g.furnitureId, { color: g.color, level: g.level, faces: [{ part: "strata", color: g.color, top: g.top, level: g.level }] });
@@ -6616,7 +6617,7 @@ export class Fp3dView3d extends LitElement {
   refreshFurniture(): void {
     if (this.viewer && this.building) {
       this.viewer.setBuilding(this.shownBuilding()!);
-      if (this.hass) this.viewer.setLiveStates(this.hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null);
+      if (this.hass) this.viewer.setLiveStates(this.hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null, this.building?.mods);
     }
   }
 

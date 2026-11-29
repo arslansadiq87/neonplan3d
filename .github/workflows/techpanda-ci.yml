@@ -64,6 +64,9 @@ jobs:
       - name: Test TechPanda tank geometry
         run: node --test techpanda/furniture/water-tank.test.ts
         working-directory: .
+      - name: Test Workshop Equipment printer source
+        run: node --test techpanda/furniture/workshop-printer.test.ts
+        working-directory: .
       - run: pip install -r requirements_test.txt ruff mypy
         working-directory: .
       - run: ruff check custom_components tests
