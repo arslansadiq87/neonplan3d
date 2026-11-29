@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraCoverageFootprint, duplicateAddressWarnings, duplicateInfrastructureFurniture, estimateInfrastructureCableLength, infrastructureInventoryDefaults, infrastructureRouteSegments, furnitureCameraPose, infrastructureCategory, readInfrastructure, removeInfrastructureFurniture, setInfrastructureChannel, validAddress, validMac, validSubnet, validateInfrastructure, infrastructureSummary, type InfrastructurePlan } from "./infrastructure.ts";
-import { emptyBuilding } from "./model.ts";
+import { cameraCoverageFootprint, duplicateAddressWarnings, duplicateInfrastructureFurniture, estimateInfrastructureCableLength, infrastructureDeviceIdentity, infrastructureInventoryDefaults, infrastructureRouteSegments, furnitureCameraPose, infrastructureCategory, readInfrastructure, removeInfrastructureFurniture, setInfrastructureChannel, validAddress, validMac, validSubnet, validateInfrastructure, infrastructureSummary, type InfrastructurePlan } from "./infrastructure.ts";
+import { emptyBuilding, newFloor } from "./model.ts";
 import { exportFile, parseExport } from "./transfer.ts";
 
 test("validates IPv4, IPv6, CIDR and MAC documentation", () => {
@@ -20,6 +20,28 @@ test("recognizes CCTV equipment IDs stored in signed furniture pack types", () =
   assert.equal(infrastructureCategory("pack:studio.techpanda.cctv_network:analog_bullet_camera"), "camera_analog");
   assert.equal(infrastructureCategory("pack:studio.techpanda.cctv_network:router"), "router");
   assert.equal(infrastructureCategory("pack:unrelated.pack:sofa"), null);
+});
+
+test("device identity keeps configured and furniture names with floor and IP context", () => {
+  const building = { floors: [{ id: "ground", name: "Ground floor", furniture: [{ id: "router-1", name: "MI AX3000" }] }] };
+  const device = { id: "infra-router-1", furnitureId: "router-1", floorId: "ground", category: "router" as const, enabled: true, name: "Office Gateway", interfaces: [{ id: "lan", name: "LAN", kind: "ethernet" as const, addresses: [{ address: "192.168.1.1", prefix: 24 }] }] };
+  const identity = infrastructureDeviceIdentity(device, building, "router");
+  assert.equal(identity.label, "Office Gateway (MI AX3000)");
+  assert.equal(identity.detail, "MI AX3000 · Ground floor · 192.168.1.1");
+  assert.match(identity.searchText, /office gateway.*mi ax3000.*ground floor.*192\.168\.1\.1/);
+});
+
+test("device identity immediately follows furniture renames and falls back when no override exists", () => {
+  const device = { id: "infra-router", furnitureId: "router", floorId: "upstairs", category: "router" as const, enabled: true };
+  const building = { floors: [{ id: "upstairs", name: "Upper floor", furniture: [{ id: "router", name: "Router North" }] }, { id: "ground", name: "Ground floor", furniture: [] as { id: string; name?: string | null }[] }] };
+  assert.equal(infrastructureDeviceIdentity(device, building, "router").label, "Router North");
+  const item = building.floors[0].furniture.pop()!;
+  item.name = "Router South";
+  building.floors[1].furniture.push(item);
+  const updated = infrastructureDeviceIdentity(device, building, "router");
+  assert.equal(updated.label, "Router South");
+  assert.equal(updated.floorName, "Ground floor");
+  assert.equal(updated.searchText.includes("router south"), true);
 });
 
 test("inventory reconciliation adds neutral metadata once and preserves configured devices", () => {
@@ -96,10 +118,15 @@ test("recorder channel assignments reject duplicate and invalid channels", () =>
 
 test("infrastructure metadata survives private plan export and import", () => {
   const b = emptyBuilding();
+  b.floors.push(newFloor("g", "Ground floor", 0));
+  b.floors[0].furniture.push({ id: "f_router", type: "pack:studio.techpanda.cctv_network:router", x: 1, z: 2, rotation: 0, w: 1, d: 1, h: 1, variant: null, name: "MI AX3000" });
   const plan: InfrastructurePlan = { version: 1, devices: [{ id: "cam", furnitureId: "f_cam", floorId: "g", category: "camera_ip", enabled: true, name: "Front door", camera: { hFov: 100, maxRange: 9 }, bindings: { camera: "camera.front" } },{id:"router",furnitureId:"f_router",floorId:"g",category:"router",enabled:true}], connections: [{id:"saved-link",from:"router",to:"cam",kind:"ethernet",logical:false,route:[{floorId:"g",x:2,z:3,y:1.2}]}] };
+  plan.devices[1].name = "Office Gateway";
+  plan.devices[1].interfaces = [{ id: "lan", name: "LAN", kind: "ethernet", addresses: [{ address: "192.168.1.1", prefix: 24 }] }];
   b.mods = { "techpanda.infrastructure": plan as unknown as Record<string, unknown> };
   const restored = parseExport(JSON.stringify(exportFile(b, false)));
   assert.deepEqual(readInfrastructure(restored), plan);
+  assert.equal(restored.floors[0].furniture.find(item => item.id === "f_router")?.name, "MI AX3000");
 });
 
 test("deletion cleans dependent connections and duplication receives independent identity", () => {

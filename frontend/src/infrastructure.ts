@@ -81,6 +81,32 @@ export interface InfrastructureConnection {
 }
 export interface InfrastructurePlan { version: 1; devices: InfrastructureDevice[]; connections: InfrastructureConnection[] }
 
+/** Human-readable identity for manager lists and selectors, derived from current saved plan data. */
+export function infrastructureDeviceIdentity(
+  device: Pick<InfrastructureDevice, "furnitureId" | "floorId" | "name" | "interfaces">,
+  building: { floors: { id: string; name?: string | null; furniture: { id: string; name?: string | null }[] }[] },
+  fallbackName: string,
+) {
+  const placedFloor = building.floors.find(candidate => candidate.furniture.some(item => item.id === device.furnitureId));
+  const furniture = placedFloor?.furniture.find(item => item.id === device.furnitureId);
+  const floor = placedFloor ?? building.floors.find(candidate => candidate.id === device.floorId);
+  const configuredName = device.name?.trim() || "";
+  const furnitureName = furniture?.name?.trim() || "";
+  const name = configuredName || furnitureName || fallbackName;
+  const addresses = [...new Set((device.interfaces ?? []).flatMap(iface => (iface.addresses ?? []).map(address => address.address.trim()).filter(Boolean)))];
+  const floorName = floor?.name?.trim() || floor?.id || device.floorId;
+  const secondary = [furnitureName && furnitureName !== name ? furnitureName : "", floorName, ...addresses].filter(Boolean);
+  return {
+    name,
+    furnitureName,
+    floorName,
+    addresses,
+    label: furnitureName && furnitureName !== name ? `${name} (${furnitureName})` : name,
+    detail: secondary.join(" · "),
+    searchText: [name, furnitureName, floorName, ...addresses].join(" ").toLowerCase(),
+  };
+}
+
 /** Physical cable length in plan coordinates; visual Apart-mode floor separation is never included. */
 export function estimateInfrastructureCableLength(building: {floors:{id:string;elevation:number;furniture:{id:string;x:number;z:number;h:number;mount_y?:number|null}[]}[]}, plan: InfrastructurePlan, connection: InfrastructureConnection): number | null {
   const devices=new Map(plan.devices.map(d=>[d.id,d]));
