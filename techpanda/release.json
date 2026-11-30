@@ -1,4 +1,4 @@
-﻿{
+{
     "upstream":  "Mastershort/neonplan3d",
     "upstream_tag":  "v4.0.2",
     "upstream_version":  "4.0.2",
@@ -11,7 +11,7 @@
     "release_status":  "prepared_testing_candidate",
     "assets_sha256":  {
                           "techpanda-water-tanks-v4.fp3dpack":  "0ba21da74596f9a3cb14feb9d209fa6788481e6c34e0789439e86382fc15e670",
-                          "neonplan3d.zip":  "7012bb9f55cc58a989e4b27e518440dc17eef5b934e913d78d39ee7f6be80823",
+                          "neonplan3d.zip":  "9ce39209856131a7d381ee014d5a4ac206ba53e1e6a3714ff1f9d7f58fe7a65b",
                           "techpanda-smart-rgb-lighting-v2.fp3dpack":  "326c480c888e1368e804bc0ce28570ef4b48b8315c5df6ff55913dd0bca78b93",
                           "techpanda-smart-rgb-ha-examples.zip":  "8ba74ff767827fdac2b37dbfad616c466604972dc703dcc5e91fa4353e9c08cd",
                           "techpanda-cctv-network.fp3dpack":  "7f9c79b0996073631568bc6a523b3cac1ba2368a98f319e44e02c3f5ea1d5ee6",
