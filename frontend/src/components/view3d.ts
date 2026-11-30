@@ -1512,6 +1512,8 @@ export class Fp3dView3d extends LitElement {
       // a module's symbol on its furniture (a technical device it shows); a tap opens the module's card
       ...this.moduleMarkers(b),
     ]);
+    // Device markers supply current light sources for wall glow; apply live furniture state after them.
+    this.viewer?.setLiveStates(hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null, b.mods);
     // a tap on the item itself does what a tap on its module marker does
     for (const m of this.scene) if (m.kind === "marker" && m.card && m.furnitureId && !furniture.targets.has(m.furnitureId)) furniture.targets.set(m.furnitureId, `module:${m.id}`);
     v.setTrail(trail, this.replay ? this.robotPaths(hass, b) : []);
@@ -3512,8 +3514,6 @@ export class Fp3dView3d extends LitElement {
       }
     }
     this.viewer?.setSpinSpeeds(spins);
-    // live parts of pack items (3.4): the viewer reads their slots' entities itself
-    this.viewer?.setLiveStates(hass.states, (id) => this.furnitureLinks.get(id)?.entity ?? null, b.mods);
     // a module's band of light round an item, or its layers (a tank warm above, cool below): on any item, over its own glow
     for (const g of glows.values()) {
       if (g.top) screens.set(g.furnitureId, { color: g.color, level: g.level, faces: [{ part: "strata", color: g.color, top: g.top, level: g.level }] });

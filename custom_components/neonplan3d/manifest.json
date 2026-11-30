@@ -1,4 +1,4 @@
-{
+﻿{
     "domain":  "neonplan3d",
     "name":  "NeonPlan 3D",
     "after_dependencies":  [
@@ -23,5 +23,5 @@
 
                      ],
     "single_config_entry":  true,
-    "version":  "4.0.2.4b15"
+    "version":  "4.0.2.4b16"
 }
