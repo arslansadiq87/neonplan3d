@@ -1068,6 +1068,30 @@
 
                                              ],
                                              "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/watched.ts",
+                                             "change":  "Compare semantic snapshots for watched entities, including light brightness and color attributes, so in-place Home Assistant state mutations trigger the existing live renderer update.",
+                                             "official_keys_preserved":  [],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/components/view3d.ts",
+                                             "change":  "Use semantic watched-state snapshots for change detection instead of object identity alone, ensuring external light state updates reach native room illumination.",
+                                             "official_keys_preserved":  [],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/src/watched.test.ts",
+                                             "change":  "Add regressions for switch-bound lamp subscriptions and in-place light state, brightness, and color changes.",
+                                             "official_keys_preserved":  [],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
+                                         },
+                                         {
+                                             "path":  "frontend/lighting-sync-browser.mjs",
+                                             "change":  "Exercise actual production bundles against the read-only production floor plan and mocked Home Assistant state transitions; save screenshots and timing evidence locally.",
+                                             "official_keys_preserved":  [],
+                                             "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
                                          }
                                      ],
     "custom_source_outside_runtime":  "techpanda/furniture/",

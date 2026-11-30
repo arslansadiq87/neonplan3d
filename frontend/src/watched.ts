@@ -8,7 +8,7 @@ import { cameraMotionSensors, placedEntities } from "./markers.ts";
 import type { Building } from "./model.ts";
 import { parkingEntities } from "./parking.ts";
 import { trailSources } from "./trail.ts";
-import type { HomeAssistant } from "./types.ts";
+import type { HassEntity, HomeAssistant } from "./types.ts";
 import { weatherEntity } from "./weather.ts";
 import { householdEntities } from "./household.ts";
 
@@ -23,6 +23,16 @@ export interface WatchLinks {
   warnings: string[];
   /** The weather entity chosen for this view (null: the plan's, else the first). */
   weatherEntityId: string | null;
+}
+
+/** A cheap semantic snapshot so in-place Home Assistant state mutations still trigger a redraw. */
+export function watchedStateSnapshot(state: HassEntity | undefined): string {
+  if (!state) return "";
+  const a = state.attributes;
+  // Light and other live furniture bindings may use an auxiliary entity for color or brightness.
+  // HA normally replaces state objects, but some wrappers retain and mutate them in place.
+  const values: unknown[] = [state.state, state.last_changed, state.last_updated, a.brightness, a.rgb_color, a.hs_color, a.xy_color, a.color_temp_kelvin, a.color_temp, a.color_mode, a.effect];
+  return JSON.stringify(values);
 }
 
 /** Every entity the view watches, each once, in a stable order. */

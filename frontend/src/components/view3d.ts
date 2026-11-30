@@ -155,7 +155,7 @@ import { countView, diagnosticsActive, recordFrame, watchDiagnostics } from "../
 import { GUARD_VERSION, gpuSafeMode, noteContextLost } from "../gpu-guard.ts";
 import type { DeviceMarker, FloorplanViewer, FloorStack, PersonPin, RobotInfo, Quality, ScreenState, SoundSource, SurfaceGrab, ViewerStats, WallMode } from "../viewer/viewer3d.ts";
 import { wallLayout } from "../camera-wall.ts";
-import { watchedEntities } from "../watched.ts";
+import { watchedEntities, watchedStateSnapshot } from "../watched.ts";
 import { backdropCss } from "../backdrop.ts";
 import { loadVoice, micProbeAsked, micProbeDone, voiceArea, voicePipeline } from "../load-voice.ts";
 import { callCount, cleaningCall, everythingOff, roomOfArea } from "../room-actions.ts";
@@ -750,7 +750,7 @@ export class Fp3dView3d extends LitElement {
   private viewer: FloorplanViewer | null = null;
   private starting = false;
   /** States of the placed entities as last sent to the viewer. */
-  private shownStates = new Map<string, HassEntity | undefined>();
+  private shownStates = new Map<string, string>();
   private shownPacks = -1;
   /** Entities of each door and window, and the registry they were matched with. */
   private openingLinks: Map<string, OpeningEntities> | null = null;
@@ -1403,7 +1403,7 @@ export class Fp3dView3d extends LitElement {
     let sensorsOnly = !changed;
     if (!changed) {
       for (const id of this.watched) {
-        if (this.shownStates.get(id) === hass.states[id]) continue;
+        if (this.shownStates.get(id) === watchedStateSnapshot(hass.states[id])) continue;
         changed = true;
         if (!id.startsWith("sensor.")) {
           sensorsOnly = false;
@@ -1438,7 +1438,7 @@ export class Fp3dView3d extends LitElement {
     }
     this.lastSync = performance.now();
     const began = this.showStats ? performance.now() : 0;
-    this.shownStates = new Map(this.watched.map((id) => [id, hass.states[id]]));
+    this.shownStates = new Map(this.watched.map((id) => [id, watchedStateSnapshot(hass.states[id])]));
 
     // what the modules add to the stage (Pool Pro: the water, the water in the pipes, the glow of the technical room)
     this.scene = [

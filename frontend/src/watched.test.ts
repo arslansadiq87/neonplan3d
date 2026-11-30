@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { FurnitureLinks, OpeningEntities } from "./devices.ts";
 import { emptyBuilding, newFloor } from "./model.ts";
 import type { HomeAssistant } from "./types.ts";
-import { watchedEntities } from "./watched.ts";
+import { watchedEntities, watchedStateSnapshot } from "./watched.ts";
 
 function setup() {
   const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
@@ -54,4 +54,35 @@ test("the entities of a pack item's live parts are watched: a dishwasher's door 
   b.floors[0].furniture = [{ id: "dw", type: "pack:kitchen:dishwasher_60", x: 1, z: 1, rotation: 0, w: 0.6, d: 0.62, h: 0.91, variant: null, binds: { door: "binary_sensor.spueler_tuer" } }];
   const ids = watchedEntities(hass, b, { openings, furniture, heat: false, warnings: [], weatherEntityId: null });
   assert.ok(ids.includes("binary_sensor.spueler_tuer"));
+});
+
+test("switch-bound ceiling lamps are watched for live room illumination", () => {
+  const { hass, b, openings, furniture } = setup();
+  const floor = b.floors[0];
+  floor.furniture = [
+    { id: "lamp-a", type: "lamp_ceiling", x: 1, z: 1, rotation: 0, w: 0.4, d: 0.4, h: 0.08, variant: null, entity: "switch.lamp_a" },
+    { id: "lamp-b", type: "lamp_ceiling", x: 2, z: 1, rotation: 0, w: 0.4, d: 0.4, h: 0.08, variant: null, entity: "switch.lamp_b" },
+  ];
+  furniture.set("lamp-a", { entity: "switch.lamp_a", power: null });
+  furniture.set("lamp-b", { entity: "switch.lamp_b", power: null });
+  const ids = watchedEntities(hass, b, { openings, furniture, heat: false, warnings: [], weatherEntityId: null });
+  assert.ok(ids.includes("switch.lamp_a"));
+  assert.ok(ids.includes("switch.lamp_b"));
+});
+
+test("watched light state changes are detected when Home Assistant mutates a reused state object", () => {
+  const state = { entity_id: "light.ceiling", state: "off", last_changed: "2026-11-30T10:00:00Z", last_updated: "2026-11-30T10:00:00Z", attributes: { brightness: 0 } };
+  const before = watchedStateSnapshot(state);
+  state.state = "on";
+  state.last_changed = "2026-11-30T10:01:00Z";
+  state.last_updated = state.last_changed;
+  state.attributes.brightness = 180;
+  assert.notEqual(watchedStateSnapshot(state), before);
+});
+
+test("in-place light attribute changes update the illumination fingerprint even without timestamp changes", () => {
+  const state = { entity_id: "light.ceiling", state: "on", attributes: { brightness: 90, rgb_color: [255, 120, 20], color_mode: "rgb" } };
+  const before = watchedStateSnapshot(state);
+  state.attributes.rgb_color[0] = 12;
+  assert.notEqual(watchedStateSnapshot(state), before);
 });
