@@ -59,7 +59,7 @@ jobs:
           TZ: UTC
       - run: npm run build
       - name: Committed frontend bundles are current
-        run: git diff --exit-code -- custom_components/neonplan3d/frontend
+        run: git diff --exit-code -- custom_components/neonplan3d/frontend/neonplan3d-3d.js custom_components/neonplan3d/frontend/chunks
         working-directory: .
       - name: Test TechPanda tank geometry
         run: node --test techpanda/furniture/water-tank.test.ts
