@@ -1077,7 +1077,7 @@
                                          },
                                          {
                                              "path":  "frontend/src/components/view3d.ts",
-                                             "change":  "Use semantic watched-state snapshots for change detection instead of object identity alone, ensuring external light state updates reach native room illumination.",
+                                             "change":  "Use semantic watched-state snapshots for change detection. Keep live device synchronization independent of camera and scene animation, while preserving bounded tablet sensor throttling.",
                                              "official_keys_preserved":  [],
                                              "source_of_truth":  "techpanda/furniture/upstream-modifications.json"
                                          },

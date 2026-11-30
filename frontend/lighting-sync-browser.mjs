@@ -1,5 +1,6 @@
 // Browser regression against the committed production card/viewer bundles and a read-only HA plan snapshot.
 // Run after `npm run build`: node frontend/lighting-sync-browser.mjs
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
@@ -57,19 +58,6 @@ try {
     const view = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d");
     return ids.every((id) => view.hass.states[id]?.state === "off" && !view.viewer.devices.find((item) => item.id === id)?.glow);
   }, { timeout: 10000 }, lamps);
-  await page.evaluate((ids) => {
-    const view = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d");
-    view.syncDevices(true);
-    // State-only Home Assistant updates preserve the entity registry reference.
-    view.linkedRegistry = view.hass.entities;
-    // Seed the exact comparison representation used by the selected bundle after the initial OFF scene.
-    for (const id of ids) {
-      const state = view.hass.states[id];
-      const a = state.attributes;
-      view.shownStates.set(id, JSON.stringify([state.state, state.last_changed, state.last_updated, a.brightness, a.rgb_color, a.hs_color, a.xy_color, a.color_temp_kelvin, a.color_temp, a.color_mode, a.effect]));
-    }
-    view.__registryStable = view.linkedRegistry === view.hass.entities;
-  }, lamps);
   await page.evaluate(() => {
     const view = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d");
     const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
@@ -81,7 +69,9 @@ try {
     viewer.controls.view.theta = -0.75;
     const render = viewer.renderer.render.bind(viewer.renderer);
     viewer.renderer.render = (...args) => {
-      viewer.__lastRenderAt = performance.now();
+      if (args[0] === viewer.scene && args[1] === viewer.camera && viewer.__deviceUpdateRenderedAt === undefined && viewer.__setDevicesDuration !== undefined) {
+        viewer.__deviceUpdateRenderedAt = performance.now();
+      }
       return render(...args);
     };
     const measure = (object, key, durationKey) => {
@@ -111,7 +101,8 @@ try {
     await page.evaluate(({ changes }) => {
       const view = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d");
       view.__lightChangeStartedAt = performance.now();
-      view.viewer.__setDevicesDuration = 0;
+      view.viewer.__setDevicesDuration = undefined;
+      view.viewer.__deviceUpdateRenderedAt = undefined;
       const nextStates = view.hass.states;
       for (const [id, patch] of Object.entries(changes)) {
         const old = nextStates[id] ?? { entity_id: id, state: "off", attributes: {} };
@@ -119,8 +110,9 @@ try {
         old.attributes = Object.assign(old.attributes ?? {}, patch.attributes ?? {});
         nextStates[id] = old;
       }
-      // Simulate the component's HA state_changed path with reused state objects: updated() invokes syncDevices(false).
-      view.syncDevices(false);
+      // Deliver the update through the same reactive property as Home Assistant.
+      const panel = window.fp3dPanel;
+      panel.hass = { ...panel.hass, states: nextStates };
     }, { changes });
     await page.waitForFunction(({ changes }) => {
         const view = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d");
@@ -130,7 +122,7 @@ try {
           const shouldGlow = patch.state === "on";
           return shouldGlow ? !!marker?.glow : !marker?.glow;
         });
-        return markerUpdated && view.viewer.__lastRenderAt > view.__lightChangeStartedAt;
+        return markerUpdated && view.viewer.__deviceUpdateRenderedAt > view.__lightChangeStartedAt;
       }, { timeout: 2500 }, { changes });
     await new Promise((done) => setTimeout(done, 100));
     const file = join(outDir, `${label}.png`);
@@ -141,22 +133,65 @@ try {
       const viewer = view.viewer;
       const floor = viewer.floorMap.get("floor_1");
       const colors = floor?.glowMesh?.geometry?.getAttribute("color")?.array;
-    return { watched: view.watched?.filter((id) => id.startsWith("switch.4light")) ?? [], registryStable: view.__registryStable, states: Object.fromEntries(ids.map((id) => [id, view.hass.states[id]?.state])), markerGlow: Object.fromEntries(ids.map((id) => [id, viewer.devices.find((item) => item.id === id)?.glow?.level ?? null])), markerStateMatches: ids.every((id) => (!!viewer.devices.find((item) => item.id === id)?.glow) === (view.hass.states[id]?.state === "on")), syncArgs: view.__syncArgs, glowEnergy: colors ? Array.from(colors).reduce((sum, v) => sum + Math.max(0, v), 0) : 0, updateToRenderedFrameMs: viewer.__lastRenderAt - view.__lightChangeStartedAt, eventToSyncStartMs: view.__syncStartedAt - view.__lightChangeStartedAt, cameraBusyAtSync: view.__cameraBusyAtSync, syncDurationMs: view.__syncDuration, setDevicesDurationMs: viewer.__setDevicesDuration, buildGlowDurationMs: viewer.__buildGlowDuration, buildLampsDurationMs: viewer.__buildLampsDuration };
+    return { watched: view.watched?.filter((id) => id.startsWith("switch.4light")) ?? [], glowIndices: floor.glowMesh.geometry.drawRange.count, colorVersion: floor.glowMesh.geometry.getAttribute("color").version, states: Object.fromEntries(ids.map((id) => [id, view.hass.states[id]?.state])), markerGlow: Object.fromEntries(ids.map((id) => [id, viewer.devices.find((item) => item.id === id)?.glow?.level ?? null])), markerStateMatches: ids.every((id) => (!!viewer.devices.find((item) => item.id === id)?.glow) === (view.hass.states[id]?.state === "on")), syncArgs: view.__syncArgs, glowEnergy: colors ? Array.from(colors).reduce((sum, v) => sum + Math.max(0, v), 0) : 0, updateToRenderedFrameMs: viewer.__deviceUpdateRenderedAt - view.__lightChangeStartedAt, eventToSyncStartMs: view.__syncStartedAt - view.__lightChangeStartedAt, cameraBusyAtSync: view.__cameraBusyAtSync, syncDurationMs: view.__syncDuration, setDevicesDurationMs: viewer.__setDevicesDuration, buildGlowDurationMs: viewer.__buildGlowDuration, buildLampsDurationMs: viewer.__buildLampsDuration };
     }, lamps);
     return { label, file, elapsedMs: Math.round(performance.now() - started), ...sample };
   };
 
   const ids = lamps;
   const series = [];
-  for (const id of ids) await update({ [id]: { state: "off", last_changed: new Date().toISOString(), last_updated: new Date().toISOString() } }, `both-off-${series.length}`);
   series.push(await update({ [ids[0]]: { state: "on", last_changed: new Date().toISOString(), last_updated: new Date().toISOString(), attributes: { brightness: 180 } } }, "first-on"));
   series.push(await update({ [ids[0]]: { state: "off", last_changed: new Date().toISOString(), last_updated: new Date().toISOString() } }, "first-off"));
   series.push(await update({ [ids[1]]: { state: "on", last_changed: new Date().toISOString(), last_updated: new Date().toISOString(), attributes: { brightness: 210, rgb_color: [255, 120, 16], color_mode: "rgb" } } }, "second-rgb-on"));
   series.push(await update({ [ids[0]]: { state: "on", last_changed: new Date().toISOString(), last_updated: new Date().toISOString(), attributes: { brightness: 120, rgb_color: [20, 80, 255], color_mode: "rgb" } } }, "both-on"));
+  await page.evaluate(() => {
+    const viewer = window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer;
+    // Hold the production guard's reported condition without moving the camera.
+    viewer.cameraBusy = () => true;
+  });
+
   series.push(await update({ [ids[0]]: { state: "off", last_changed: new Date().toISOString(), last_updated: new Date().toISOString() } }, "first-off-second-on"));
+  series.push(await update({ [ids[0]]: { state: "on" } }, "busy-first-back-on"));
+  series.push(await update({ [ids[0]]: { state: "off" } }, "busy-first-back-off"));
+  await page.evaluate(() => {
+    delete window.fp3dPanel.renderRoot.querySelector("fp3d-view3d").viewer.cameraBusy;
+  });
+
   series.push(await update({ [ids[1]]: { state: "off", last_changed: new Date().toISOString(), last_updated: new Date().toISOString() } }, "both-off"));
   series.push(await update({ [ids[1]]: { state: "on", last_changed: new Date().toISOString(), last_updated: new Date().toISOString(), attributes: { brightness: 64, color_temp_kelvin: 3000, color_mode: "color_temp" } } }, "brightness-temperature"));
   series.push(await update({ [ids[1]]: { state: "unavailable", last_changed: new Date().toISOString(), last_updated: new Date().toISOString() } }, "unavailable"));
+  const byLabel = Object.fromEntries(series.map(sample => [sample.label, sample]));
+  const both = byLabel["both-on"];
+  const remaining = byLabel["first-off-second-on"];
+  const second = byLabel["second-rgb-on"];
+  assert.equal(remaining.markerGlow[ids[0]], null);
+  assert.equal(remaining.markerGlow[ids[1]], second.markerGlow[ids[1]]);
+  assert.ok(remaining.glowIndices > 0);
+  assert.ok(remaining.colorVersion > both.colorVersion);
+  assert.ok(both.glowEnergy > remaining.glowEnergy);
+  assert.equal(remaining.glowEnergy, second.glowEnergy);
+  assert.equal(byLabel["both-off"].glowIndices, 0);
+  const changedPixels = await page.evaluate(async urls => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 150;
+    canvas.height = 70;
+    const ctx = canvas.getContext("2d");
+    const pixels = [];
+    for (const url of urls) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      ctx.drawImage(img, 265, 175, 150, 70, 0, 0, 150, 70);
+      pixels.push(ctx.getImageData(0, 0, 150, 70).data);
+    }
+    let count = 0;
+    for (let i = 0; i < pixels[0].length; i += 4) {
+      if ([0, 1, 2].some(c => Math.abs(pixels[0][i + c] - pixels[1][i + c]) > 8)) count++;
+    }
+    return count;
+  }, [both.file, remaining.file].map(file => "data:image/png;base64," + readFileSync(file).toString("base64")));
+  assert.ok(changedPixels > 100, `Expected visible room lighting change, got ${changedPixels} changed pixels`);
+
   if (errors.length) throw new Error(`Browser errors: ${errors.join("; ")}`);
   writeFileSync(join(outDir, "results.json"), JSON.stringify({ planRevision: saved.data.revision, lights: ids, series, browserErrors: errors }, null, 2));
   console.log(JSON.stringify({ outDir, series }, null, 2));
